@@ -196,6 +196,7 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname, m = req.method;
   try {
     if (p === "/" && m === "GET") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(PAGE); }
+    if (p === "/favicon.ico" && m === "GET") { res.writeHead(204); return res.end(); }   // the page names its own (an SVG)
     if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null, origin: dvr ? dvrForViewer(req) : null });
     if (p === "/api/discover" && m === "GET") return send(res, 200, { found: await discover() });
     if (p === "/api/dvr" && m === "POST") {

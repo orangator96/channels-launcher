@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Channels Launcher</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23ff4b3e'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1.5' y='4' width='29' height='21' rx='5' fill='%235b8fe6'/%3E%3Crect x='4' y='6.5' width='24' height='16' rx='3' fill='%23121a28'/%3E%3Cpath d='M13 10.3v8.4l7.2-4.2z' fill='%23edf1f7'/%3E%3Crect x='10.5' y='26.8' width='11' height='2.6' rx='1.3' fill='%235b8fe6'/%3E%3Ccircle cx='26.6' cy='6.2' r='4.4' fill='%23ff4b3e'/%3E%3C/svg%3E">
 <style>
   /* Studio at night: deep blue surfaces, one on-air red for what's live now, light buttons for actions. */
   :root {
@@ -23,7 +23,7 @@
   /* header */
   header { height: var(--head-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--rule); }
   .brand { font-family: var(--round); font-weight: 700; font-size: 17px; letter-spacing: .01em; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
-  .brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--air); box-shadow: 0 0 0 3px rgba(255,75,62,.18); }
+  .brand svg { width: 26px; height: 26px; flex: none; }
   .seg { display: flex; background: var(--base); border: 1px solid var(--rule); border-radius: 9px; padding: 3px; }
   .seg button { border: 0; background: none; color: var(--dim); padding: 5px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
   .seg button[aria-selected=true] { background: var(--raised); color: var(--text); }
@@ -142,7 +142,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><i aria-hidden="true"></i>Channels Launcher</div>
+  <div class="brand"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="4" width="29" height="21" rx="5" fill="#5b8fe6"/><rect x="4" y="6.5" width="24" height="16" rx="3" fill="#121a28"/><path d="M13 10.3v8.4l7.2-4.2z" fill="#edf1f7"/><rect x="10.5" y="26.8" width="11" height="2.6" rx="1.3" fill="#5b8fe6"/><circle cx="26.6" cy="6.2" r="4.4" fill="#ff4b3e"/></svg>Channels Launcher</div>
   <div class="seg" role="tablist">
     <button role="tab" id="tabLive" aria-selected="true">Guide</button>
     <button role="tab" id="tabRec" aria-selected="false">Recordings</button>
@@ -150,12 +150,7 @@
   <input type="search" class="search" id="q" placeholder="Search channels and programs" autocomplete="off" spellcheck="false">
   <div class="spacer"></div>
   <label class="player">Play in
-    <select id="player">
-      <option value="playlist">VLC, mpv or other (playlist file)</option>
-      <option value="iina">IINA (Mac)</option>
-      <option value="vlclink">VLC link (vlc://)</option>
-      <option value="copy">Copy the stream address</option>
-    </select>
+    <select id="player"></select>
   </label>
   <div class="dvr" id="dvrLabel"></div>
 </header>
@@ -245,9 +240,21 @@ function imgSrc(u) {
 function setBg(node, u) { const src = imgSrc(u); if (src) node.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`; }
 
 // ---------------------------------------------------------------- playing
-const OS = /Mac/i.test(navigator.platform || navigator.userAgent) ? "mac" : /Win/i.test(navigator.platform || navigator.userAgent) ? "windows" : "linux";
+// What this device can do with a stream: the choices differ by platform. An iPad reports itself as a Mac.
+const UA = navigator.userAgent || "", PLAT = navigator.platform || "";
+const OS = /iPhone|iPod/.test(UA) || /iPad/.test(UA) || (/Mac/.test(PLAT) && navigator.maxTouchPoints > 1) ? "ios"
+  : /Android/i.test(UA) ? "android" : /Mac/i.test(PLAT || UA) ? "mac" : /Win/i.test(PLAT || UA) ? "windows" : "linux";
+const PLAYERS = {
+  mac: [["playlist", "Playlist file (.m3u): VLC, IINA, mpv…"], ["iina", "IINA link"], ["copy", "Copy stream address"]],
+  windows: [["playlist", "Playlist file (.m3u): VLC, mpv…"], ["copy", "Copy stream address"]],
+  linux: [["playlist", "Playlist file (.m3u): VLC, mpv, Celluloid…"], ["copy", "Copy stream address"]],
+  ios: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
+  android: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
+}[OS];
 const playerSel = $("#player");
-playerSel.value = store.get("player", "playlist");
+for (const [v, label] of PLAYERS) playerSel.appendChild(new Option(label, v));
+const savedPlayer = store.get("player", "");
+playerSel.value = PLAYERS.some(([v]) => v === savedPlayer) ? savedPlayer : PLAYERS[0][0];
 playerSel.addEventListener("change", () => { store.set("player", playerSel.value); showTip(); });
 // kind: live (channel number), rec (recording id; start = seconds in), virtual (recording id; aired = when its
 // airing began, unix seconds: the server works out how far in that is). opts.url: the stream address, known
@@ -271,11 +278,17 @@ async function play(kind, key, title, opts = {}) {
   qs.set("as", "url");
   try { r = await api(`${base}?${qs}`); } catch (e) { return toast(e.message); }
   if (how === "iina") {   // IINA hands mpv_ options to mpv: start where it should
-    location.href = "iina://weblink?url=" + encodeURIComponent(r.url) + (r.start > 0 ? `&mpv_start=${r.start}` : "");
+    go("iina://weblink?url=" + encodeURIComponent(r.url) + (r.start > 0 ? `&mpv_start=${r.start}` : ""));
     toast(`Opening ${title} in IINA`);
-  } else if (how === "vlclink") { location.href = "vlc://" + r.url; toast(`Opening ${title} in VLC`); }
-  else showCopy(r.url);
+  } else if (how === "vlcapp") {
+    // VLC's own links on phones and tablets: its x-callback on iOS, an intent naming VLC on Android
+    go(OS === "ios" ? "vlc-x-callback://x-callback-url/stream?url=" + encodeURIComponent(r.url)
+      : `intent://${r.url.replace(/^[a-z]+:\/\//i, "")}#Intent;scheme=${r.url.split(":")[0]};package=org.videolan.vlc;type=video/*;end`);
+    toast(`Opening ${title} in VLC`);
+  } else showCopy(r.url);
 }
+// Hand a link to the app it's for (one place, so the tests can watch it)
+function go(link) { location.href = link; }
 // Copy during the click. The clipboard API needs https or localhost; a plain-http page copies a selected text box.
 function copyNow(url, title, node) {
   const done = () => {
@@ -299,16 +312,16 @@ $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.
 
 const TIPS = {
   playlist: {
-    mac: "Play saves a small playlist file for your player to open. Set that up once: in Finder, select any <b>.m3u</b> file, choose Get Info → Open with → <b>VLC</b> (or IINA) → Change All. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads.",
-    windows: "Play saves a small playlist file for your player to open. Set that up once: right-click any <b>.m3u</b> file → Open with → Choose another app → <b>VLC</b> (or mpv) → Always. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>.",
-    linux: "Play saves a small playlist file for your player to open. Set that up once: in your file manager, right-click any <b>.m3u</b> file → Properties → Open With → <b>VLC</b> (or mpv, Celluloid) → Set as default. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>.",
+    mac: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: in Finder, select any .m3u file, choose Get Info → Open with → <b>VLC</b> (or IINA) → Change All. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads.",
+    windows: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: right-click any .m3u file → Open with → Choose another app → <b>VLC</b> (or mpv) → Always. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>.",
+    linux: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: in your file manager, right-click any .m3u file → Properties → Open With → <b>VLC</b> (or mpv, Celluloid) → Set as default. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>.",
   },
-  iina: { mac: "Play opens the stream straight in <b>IINA</b>. The browser asks once whether to open IINA.", other: "IINA runs only on a Mac. Choose another way to play on this computer." },
-  vlclink: { any: "Play opens a <b>vlc://</b> link. That works only where VLC is set up to open those links; if nothing happens, choose the playlist file instead." },
-  copy: { any: "Play shows the stream's address, to paste into any player." },
+  iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed. The browser asks once whether to open it." },
+  vlcapp: { ios: "Play opens the stream in the <b>VLC</b> app, which needs to be installed.", android: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
+  copy: { any: "Play copies the stream's address, to paste into any player." },
 };
 function showTip() {
-  const how = playerSel.value, t = TIPS[how], text = t[OS] || t.other || t.any;
+  const how = playerSel.value, t = TIPS[how], text = t[OS] || t.any;
   let tip = $("#tip");
   if (store.get("tipDone", "") === how + OS) { if (tip) tip.remove(); return; }
   if (!tip) { tip = el("div", "tip"); tip.id = "tip"; $("#main").prepend(tip); }
