@@ -64,5 +64,10 @@ test("against a mock DVR", async t => {
 
   assert.equal((await get("/play/live/..%2F..%2Fx.m3u")).status, 400);
   assert.equal((await get("/play/rec/12a")).status, 400);
-  assert.equal((await get("/img?path=%2Fdevices%2FANY%2Fchannels")).status, 404);   // no image proxy any more
+  // logos: a copy of the ones the DVR lists (for the page's dark-logo check), nothing else
+  const logo = chans.find(c => c.logo).logo;
+  const lr = await get("/logo?u=" + encodeURIComponent(logo));
+  assert.equal(lr.status, 200); assert.equal(lr.headers.get("content-type"), "image/png");
+  assert.equal((await get("/logo?u=" + encodeURIComponent(`http://localhost:${dvrPort}/devices/ANY/channels`))).status, 404);
+  assert.equal((await get("/logo?u=" + encodeURIComponent("http://example.com/x.png"))).status, 404);
 });

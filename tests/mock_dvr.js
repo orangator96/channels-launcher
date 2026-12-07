@@ -4,7 +4,22 @@
 const http = require("node:http");
 const port = Number(process.argv[2] || 18089);
 const now = Date.now(), hour = Math.floor(now / 3600000) * 3600;
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+const zlib = require("node:zlib");
+// A small RGBA PNG: rgba(x, y) -> [r, g, b, a]
+function pngOf(w, h, rgba) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const t = Buffer.from(type), len = Buffer.alloc(4), sum = Buffer.alloc(4);
+    len.writeUInt32BE(data.length); sum.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, sum]); };
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) Buffer.from(rgba(x, y)).copy(raw, y * (w * 4 + 1) + 1 + x * 4);
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+// a dark wordmark on transparency with wide padding (vanishes on a dark row), and a white one
+const DARK = pngOf(120, 90, (x, y) => x > 40 && x < 80 && y > 38 && y < 52 ? [15, 20, 30, 255] : [0, 0, 0, 0]);
+const WHITE = pngOf(120, 90, (x, y) => x > 10 && x < 110 && y > 20 && y < 70 ? [245, 245, 245, 255] : [0, 0, 0, 0]);
+const png = pngOf(16, 9, () => [70, 90, 130, 255]);
 
 const channels = [
   ["2.1", "WCBS", "CBS"], ["4.1", "WNBC", "NBC"], ["5.1", "WNYW", "FOX"], ["7.1", "WABC", "ABC"], ["13.1", "WNET", "PBS"],
@@ -57,7 +72,10 @@ http.createServer((req, res) => {
   }
   const fm = /^\/dvr\/files\/(\d+)$/.exec(p);
   if (fm && files[fm[1]]) return json(files[fm[1]]);
-  if (/^\/(tmc\/|dvr\/files\/\d+\/thumb)/.test(p)) { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(png); }
+  if (/^\/(tmc\/|dvr\/files\/\d+\/thumb)/.test(p)) {
+    res.writeHead(200, { "Content-Type": "image/png" });
+    return res.end(p.startsWith("/tmc/logos/") ? DARK : p.startsWith("/tmc/other/") ? WHITE : png);
+  }
   if (p === "/dvr/files/1001/info.json") return json({ secret: true });
   res.writeHead(404); res.end("not found");
 }).listen(port, () => console.log("mock DVR on", port));

@@ -47,7 +47,10 @@ recording it's airing, from the point its schedule has reached (skipping the com
 
 - `server.js` serves the page, reads the channel playlist, guide and recordings from the DVR (the page can't read
   them itself: the DVR doesn't allow that from other sites), and writes the playlist files and links.
-- Logos and artwork load straight from the URLs in the DVR's listings, wherever they point.
+- Artwork loads straight from the URLs in the DVR's listings. Channel logos load through this app (only logos the DVR
+  lists, kept for a day) so the page can measure them: dark logos, which would vanish on the dark guide, get a light
+  treatment, and transparent padding is trimmed, as in Channels Lineup. A logo the app can't fetch loads straight
+  from its URL instead, as it is.
 - `src/index.html` is the whole page: no build step, nothing loaded from the internet.
 - `src/dvr_io.js` is shared with [Channels Lineup](https://github.com/orangator96/channels-lineup): the DVR address
   rules, requests and plain-English errors.

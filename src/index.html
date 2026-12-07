@@ -53,7 +53,9 @@
   .chan { position: sticky; left: 0; z-index: 3; width: var(--chan-w); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--surface); border-right: 1px solid var(--rule); cursor: pointer; text-align: left; border-top: 0; border-left: 0; border-bottom: 0; }
   .chan:hover { background: var(--raised); }
   .chan .logo { width: 48px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: rgba(255,255,255,.06); overflow: hidden; }
-  .chan .logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .chan .logo img { width: 100%; height: 100%; object-fit: contain; }
+  /* a dark logo would vanish on this background: flip its brightness, keep its hues (as in Channels Lineup) */
+  .chan .logo.darklogo img { filter: invert(1) hue-rotate(180deg) brightness(1.05); }
   .chan .logo span { font-family: var(--round); font-weight: 700; font-size: 12px; color: var(--dim); }
   .chan .cn { display: flex; flex-direction: column; min-width: 0; }
   .chan .cnum { color: var(--dim); font-size: 12px; }
@@ -363,9 +365,17 @@ function renderGuide(main) {
 }
 function chanCell(ch, t, withNow) {
   const c = el("button", "chan"), logo = el("div", "logo"), src = imgSrc(ch.logo);
-  if (src) { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer"; img.src = src;
-    img.onerror = () => { img.remove(); logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4))); };
-    logo.appendChild(img); }
+  if (src) {
+    // through this app, so the page can measure it; straight from its URL if the app couldn't fetch it
+    const img = el("img"); img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer";
+    img.src = /^https?:/.test(src) ? "/logo?u=" + encodeURIComponent(src) : src;
+    img.onload = () => checkLogo(img, src, logo);
+    img.onerror = () => {
+      if (!img.dataset.direct) { img.dataset.direct = "1"; img.src = src; return; }
+      img.remove(); logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4)));
+    };
+    logo.appendChild(img);
+  }
   else logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4)));
   const cn = el("div", "cn");
   cn.append(el("span", "cnum num", ch.number), el("span", "cname", ch.name || "Channel " + ch.number));
@@ -374,6 +384,37 @@ function chanCell(ch, t, withNow) {
   c.append(logo, cn);
   c.title = `Play ${ch.number} ${ch.name}`; c.onclick = () => playChannel(ch, onNow(ch, Date.now()));
   return c;
+}
+// From Channels Lineup: measure a logo's visible pixels. A mostly-transparent logo whose ink is dark gets a light
+// treatment, and transparent padding is zoomed past so small logos fill their box. Logos loaded straight from
+// their URL can't be measured, and are shown as they are.
+const logoTone = new Map(), logoTrim = new Map();
+function checkLogo(img, u, box) {
+  if (!img.dataset.direct && !logoTone.has(u)) {
+    try {
+      const nw = img.naturalWidth || 80, nh = img.naturalHeight || 60, W = 80, H = Math.max(8, Math.round(80 * nh / nw));
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const x = cv.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
+      const d = x.getImageData(0, 0, W, H).data;
+      let sum = 0, n = 0, x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+        const k = (yy * W + xx) * 4; if (d[k + 3] <= 40) continue;
+        sum += (0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]) / 255; n++;
+        if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+      }
+      const opaque = n / (W * H), lum = n ? sum / n : 1;
+      logoTone.set(u, n && lum < 0.28 && opaque < 0.85 ? "dark" : "light");
+      if (n && x1 > x0 && y1 > y0) logoTrim.set(u, { a: nw / nh, x0: x0 / W, y0: y0 / H, x1: (x1 + 1) / W, y1: (y1 + 1) / H });
+    } catch { logoTone.set(u, "light"); }
+  }
+  if (logoTone.get(u) === "dark") box.classList.add("darklogo");
+  const t = logoTrim.get(u), W = img.clientWidth, H = img.clientHeight;
+  if (!t || !W || !H) return;
+  const dw = Math.min(W, H * t.a), dh = dw / t.a, cw = (t.x1 - t.x0) * dw, chh = (t.y1 - t.y0) * dh;
+  const sc = Math.max(1, Math.min(W * 0.94 / cw, H * 0.9 / chh, 4));
+  if (sc < 1.05) return;
+  const dx = ((t.x0 + t.x1) / 2 - 0.5) * dw, dy = ((t.y0 + t.y1) / 2 - 0.5) * dh;
+  img.style.transform = `scale(${sc.toFixed(3)}) translate(${(-dx).toFixed(1)}px, ${(-dy).toFixed(1)}px)`;
 }
 function renderList(wrap) {
   wrap.classList.add("list");

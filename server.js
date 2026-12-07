@@ -137,6 +137,39 @@ function playlist(title, url, start) {
 }
 const fileName = title => (String(title || "Channels").replace(/[^\w .()&'-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Channels") + ".m3u";
 
+// ---------------------------------------------------------------- logos
+// A copy of a channel logo on this app's own address, so the page can measure it and show dark logos on a light
+// background (as Channels Lineup does: a page may read the pixels only of images from its own address). Only logos
+// the DVR's listings name, so this isn't a way to fetch anything else. Kept in memory for a day.
+const logoCache = new Map(); // url -> { at, type, body } | { at, failed: true }
+const LOGO_TTL = 24 * 3600 * 1000, LOGO_FAILED_TTL = 10 * 60 * 1000, LOGO_MAX = 2 * 1024 * 1024, LOGO_CACHE_MAX = 2000;
+let guideLogos = new Set();   // logos of channels only the guide lists (virtual channels), from the last guide read
+async function knownLogo(u) {
+  if (guideLogos.has(u)) return true;
+  try { return (await exportChannels()).some(c => c.logo === u); } catch { return false; }
+}
+async function sendLogo(res, u) {
+  if (!/^https?:\/\//i.test(u) || !(await knownLogo(u))) return send(res, 404, { error: "not a logo the DVR lists" });
+  let hit = logoCache.get(u);
+  if (!hit || Date.now() - hit.at > (hit.failed ? LOGO_FAILED_TTL : LOGO_TTL)) {
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (ChannelsLauncher)" } });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const type = (r.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\//.test(type)) throw new Error("not an image");
+      const body = Buffer.from(await r.arrayBuffer());
+      if (body.length > LOGO_MAX) throw new Error("too large");
+      hit = { at: Date.now(), type, body };
+    } catch { hit = { at: Date.now(), failed: true }; }
+    if (logoCache.size >= LOGO_CACHE_MAX) logoCache.delete(logoCache.keys().next().value);
+    logoCache.set(u, hit);
+  }
+  // the page then loads it from its own address instead, without the dark-logo fix
+  if (hit.failed) return send(res, 502, { error: "the logo couldn't be fetched" });
+  res.writeHead(200, { "Content-Type": hit.type, "Cache-Control": "public, max-age=86400" });
+  res.end(hit.body);
+}
+
 // ---------------------------------------------------------------- HTTP
 function send(res, status, body, headers = {}) {
   const json = typeof body !== "string" && !Buffer.isBuffer(body);
@@ -179,7 +212,15 @@ const server = http.createServer(async (req, res) => {
       try { return send(res, 200, (await exportChannels()).map(({ url, ...c }) => c)); }
       catch (e) { return send(res, 502, { error: e instanceof DvrNotSetUp ? e.message : `The DVR at ${dvr} didn't list its channels: ${why(e)}` }); }
     }
-    if (p === "/api/guide" && m === "GET") return passJson(res, "/devices/ANY/guide?duration=" + Math.min(86400, Math.max(3600, Number(url.searchParams.get("duration")) || 14400)));
+    if (p === "/api/guide" && m === "GET") {
+      if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
+      try {
+        const g = await dvrJson("/devices/ANY/guide?duration=" + Math.min(86400, Math.max(3600, Number(url.searchParams.get("duration")) || 14400)), 60);
+        guideLogos = new Set((Array.isArray(g) ? g : []).map(i => i && i.Channel && i.Channel.Image).filter(Boolean));
+        return send(res, 200, g);
+      } catch (e) { return send(res, 502, { error: e instanceof DvrNotSetUp ? e.message : `The DVR at ${dvr} didn't answer: ${why(e)}` }); }
+    }
+    if (p === "/logo" && m === "GET") return sendLogo(res, url.searchParams.get("u") || "");
     if (p === "/api/recordings" && m === "GET") { // the DVR's newer list first, then the older one
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
       let last;
