@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Channels Launcher</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23ff4b3e'/%3E%3C/svg%3E">
+<style>
+  /* Studio at night: deep blue surfaces, one on-air red for what's live now, light buttons for actions. */
+  :root {
+    --base: #121a28; --surface: #1a2436; --raised: #233049; --rule: #2e3b55;
+    --text: #edf1f7; --dim: #8e9bb3; --air: #ff4b3e; --focus: #8db8ff;
+    --chan-w: 210px; --row-h: 58px; --ruler-h: 34px; --head-h: 58px;
+    --round: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--base); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Ubuntu, Roboto, sans-serif; display: flex; flex-direction: column; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* header */
+  header { height: var(--head-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--rule); }
+  .brand { font-family: var(--round); font-weight: 700; font-size: 17px; letter-spacing: .01em; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  .brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--air); box-shadow: 0 0 0 3px rgba(255,75,62,.18); }
+  .seg { display: flex; background: var(--base); border: 1px solid var(--rule); border-radius: 9px; padding: 3px; }
+  .seg button { border: 0; background: none; color: var(--dim); padding: 5px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  .seg button[aria-selected=true] { background: var(--raised); color: var(--text); }
+  .search { flex: 1 1 260px; max-width: 420px; background: var(--base); border: 1px solid var(--rule); border-radius: 9px; padding: 7px 12px; min-width: 120px; }
+  .search::placeholder { color: var(--dim); }
+  .spacer { flex: 1; }
+  .player { display: flex; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; }
+  .player select { background: var(--base); border: 1px solid var(--rule); border-radius: 9px; padding: 6px 8px; color: var(--text); }
+  .dvr { color: var(--dim); white-space: nowrap; font-size: 13px; }
+  .linkbtn { background: none; border: 0; color: var(--focus); cursor: pointer; padding: 0; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .tip { margin: 12px 18px 0; padding: 10px 14px; background: var(--surface); border: 1px solid var(--rule); border-left: 3px solid var(--focus); border-radius: 8px; display: flex; gap: 14px; align-items: flex-start; }
+  .tip p { margin: 0; flex: 1; max-width: 90ch; } .tip b { color: #fff; }
+  .msg { color: var(--dim); text-align: center; padding: 60px 20px; }
+  .msg.err { color: #ffb3ad; }
+
+  /* the guide: channels down the side, time across, a red line at now */
+  .guide { flex: 1; min-height: 0; overflow: auto; position: relative; overscroll-behavior: contain; }
+  .grid { position: relative; }
+  .ruler { position: sticky; top: 0; z-index: 4; height: var(--ruler-h); display: flex; background: var(--surface); border-bottom: 1px solid var(--rule); }
+  .ruler .corner { position: sticky; left: 0; z-index: 2; width: var(--chan-w); flex: none; background: var(--surface); border-right: 1px solid var(--rule); display: flex; align-items: center; padding: 0 14px; color: var(--dim); font-size: 13px; }
+  .ticks { position: relative; flex: none; }
+  .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--rule); padding: 8px 0 0 8px; color: var(--dim); font-size: 13px; white-space: nowrap; }
+  .tick.hour { color: var(--text); font-weight: 600; }
+  .row { display: flex; height: var(--row-h); border-bottom: 1px solid var(--rule); }
+  .chan { position: sticky; left: 0; z-index: 3; width: var(--chan-w); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--surface); border-right: 1px solid var(--rule); cursor: pointer; text-align: left; border-top: 0; border-left: 0; border-bottom: 0; }
+  .chan:hover { background: var(--raised); }
+  .chan .logo { width: 48px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: rgba(255,255,255,.06); overflow: hidden; }
+  .chan .logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .chan .logo span { font-family: var(--round); font-weight: 700; font-size: 12px; color: var(--dim); }
+  .chan .cn { display: flex; flex-direction: column; min-width: 0; }
+  .chan .cnum { color: var(--dim); font-size: 12px; }
+  .chan .cname { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lane { position: relative; flex: none; }
+  .prog { position: absolute; top: 4px; bottom: 4px; border-radius: 6px; background: var(--surface); border: 1px solid var(--rule); padding: 6px 10px; overflow: hidden; text-align: left; cursor: default; display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+  .prog .pt { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prog .ps { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prog.past { opacity: .45; }
+  .prog.live { background: var(--raised); border-color: #3d4d6c; cursor: pointer; }
+  .prog.live::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--done, 0%); background: rgba(255,75,62,.07); pointer-events: none; }
+  .prog.live:hover, .prog.live:focus-visible { border-color: var(--text); }
+  .prog.live .play { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%; background: var(--text); color: var(--base); display: none; align-items: center; justify-content: center; font-size: 11px; }
+  .prog.live:hover .play, .prog.live:focus-visible .play { display: flex; }
+  .prog.hit { box-shadow: inset 0 0 0 2px var(--focus); }
+  .nowline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--air); z-index: 2; pointer-events: none; }
+  .nowpill { position: absolute; top: 6px; transform: translateX(-50%); background: var(--air); color: #fff; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; z-index: 5; white-space: nowrap; }
+  .row.virtual .lane::after { content: "Plays only in the Channels apps"; position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--dim); font-size: 12px; }
+
+  /* recordings: a shelf of shows, each opening to its episodes */
+  .shelf { flex: 1; overflow: auto; padding: 18px; }
+  .shows { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 22px 18px; }
+  .show { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
+  .show .art { aspect-ratio: 4/3; border-radius: 8px; background: var(--surface) center/cover no-repeat; position: relative; border: 1px solid var(--rule); }
+  .show:hover .art, .show:focus-visible .art { border-color: var(--text); }
+  .show .count { position: absolute; right: 8px; bottom: 8px; background: rgba(18,26,40,.85); border-radius: 10px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
+  .show .new { position: absolute; left: 8px; top: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--focus); }
+  .show .st { font-weight: 600; font-family: var(--round); font-size: 15px; }
+  .show .sm { color: var(--dim); font-size: 12px; margin-top: -6px; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); background: var(--surface); border-left: 1px solid var(--rule); z-index: 20; display: flex; flex-direction: column; transform: translateX(100%); transition: transform .22s ease; box-shadow: -20px 0 40px rgba(0,0,0,.35); }
+  .drawer.open { transform: none; }
+  .drawer header { background: none; border-bottom: 1px solid var(--rule); height: auto; padding: 16px 18px; }
+  .drawer h2 { margin: 0; flex: 1; font-family: var(--round); font-size: 20px; }
+  .drawer .eps { overflow: auto; padding: 6px 18px 24px; }
+  .ep { display: grid; grid-template-columns: 132px 1fr auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .ep .thumb { aspect-ratio: 16/9; border-radius: 6px; background: var(--base) center/cover no-repeat; }
+  .ep .et { font-weight: 600; }
+  .ep .em { color: var(--dim); font-size: 12px; }
+  .ep .prg { height: 3px; background: var(--rule); border-radius: 2px; margin-top: 6px; max-width: 220px; }
+  .ep .prg i { display: block; height: 100%; background: var(--focus); border-radius: 2px; }
+  .ep .acts { display: flex; flex-direction: column; gap: 6px; }
+  .scrim { position: fixed; inset: 0; background: rgba(5,9,16,.5); z-index: 19; display: none; }
+  .scrim.show { display: block; }
+
+  .btn { border: 0; border-radius: 8px; padding: 7px 14px; background: var(--text); color: var(--base); font-weight: 700; cursor: pointer; white-space: nowrap; }
+  .btn.quiet { background: none; color: var(--text); border: 1px solid var(--rule); font-weight: 600; }
+  .x { background: none; border: 0; color: var(--dim); font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; }
+
+  .setup { margin: 60px auto; width: min(480px, 92vw); }
+  .setup h2 { font-family: var(--round); font-size: 24px; margin: 0 0 6px; }
+  .setup p { color: var(--dim); margin: 0 0 18px; }
+  .setup .found { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+  .setup .found button { text-align: left; }
+  .setup .row2 { display: flex; gap: 8px; }
+  .setup input { flex: 1; background: var(--base); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; }
+  .setup .err { color: #ffb3ad; margin-top: 10px; min-height: 1.4em; }
+
+  #toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 10px); background: var(--raised); border: 1px solid var(--rule); padding: 9px 16px; border-radius: 10px; opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; z-index: 30; max-width: 90vw; }
+  #toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .modal { position: fixed; inset: 0; background: rgba(5,9,16,.6); display: none; align-items: center; justify-content: center; z-index: 40; }
+  .modal.show { display: flex; }
+  .modal > div { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 18px; width: min(640px, 92vw); }
+  .modal h3 { margin: 0 0 4px; font-family: var(--round); }
+  .modal p { margin: 0; color: var(--dim); }
+  .modal input { width: 100%; margin: 12px 0; background: var(--base); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; }
+
+  /* narrow screens: what's on now, as a list */
+  .list .row { height: auto; min-height: var(--row-h); }
+  .list .chan { width: 100%; position: static; border-right: 0; padding: 10px 14px; gap: 12px; background: none; }
+  .list .chan .cn { flex: 1; }
+  .list .chan .now { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list .chan .now small { color: var(--dim); }
+  @media (max-width: 760px) {
+    header { flex-wrap: wrap; height: auto; padding: 10px 12px; gap: 8px; }
+    .search { order: 5; flex-basis: 100%; max-width: none; }
+    .dvr, .spacer { display: none; }
+    .ep { grid-template-columns: 96px 1fr; } .ep .acts { grid-column: 1 / -1; flex-direction: row; }
+  }
+  @media (prefers-reduced-motion: reduce) { .drawer, #toast { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><i aria-hidden="true"></i>Channels Launcher</div>
+  <div class="seg" role="tablist">
+    <button role="tab" id="tabLive" aria-selected="true">Guide</button>
+    <button role="tab" id="tabRec" aria-selected="false">Recordings</button>
+  </div>
+  <input type="search" class="search" id="q" placeholder="Search channels and programs" autocomplete="off" spellcheck="false">
+  <div class="spacer"></div>
+  <label class="player">Play in
+    <select id="player">
+      <option value="playlist">VLC, mpv or other (playlist file)</option>
+      <option value="iina">IINA (Mac)</option>
+      <option value="vlclink">VLC link (vlc://)</option>
+      <option value="copy">Copy the stream address</option>
+    </select>
+  </label>
+  <div class="dvr" id="dvrLabel"></div>
+</header>
+<main id="main"></main>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true"></aside>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="modal" id="copybox"><div role="dialog" aria-labelledby="copyH">
+  <h3 id="copyH">Stream address</h3>
+  <p>Paste it into your player (in VLC: File → Open Network). It's the DVR's original stream, not transcoded.</p>
+  <input type="text" id="copyUrl" readonly>
+  <button class="btn" id="copyClose">Done</button>
+</div></div>
+<script>
+"use strict";
+// ---------------------------------------------------------------- reading the DVR's replies
+// From the TV room simulator's DVR player: the DVR names the same things differently in different places
+// (GuideNumber/Number, Title/title, unix seconds/ms/ISO dates), and these read all of them.
+const isObj = x => x !== null && typeof x === "object" && !Array.isArray(x);
+const str = x => typeof x === "string" ? (x.trim() || null) : (typeof x === "number" && isFinite(x) ? String(x) : null);
+const num = x => typeof x === "number" ? (isFinite(x) ? x : null) : (typeof x === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(x) ? parseFloat(x) : null);
+const first = (o, keys, fn) => { for (const k of keys) { const v = fn(o[k]); if (v !== null) return v; } return null; };
+function timeMs(x) { const n = num(x); if (n !== null) return n > 1e11 ? n : n * 1000; if (typeof x === "string") { const t = Date.parse(x); return isFinite(t) ? t : null; } return null; }
+function normalizeChannel(raw) {
+  if (!isObj(raw)) return null;
+  const src = isObj(raw.Channel) ? raw.Channel : raw;
+  const number = first(src, ["GuideNumber", "Number", "number", "channel"], str);
+  if (number === null) return null;
+  const id = first(src, ["ID", "ChannelID", "id"], str), dev = first(src, ["DeviceID"], str), hid = src.Hidden, en = src.Enabled;
+  return { number, name: first(src, ["GuideName", "Name", "name", "CallSign"], str) || "", logo: first(src, ["Logo", "Image", "logo", "image"], str),
+    hidden: hid === 1 || hid === true || hid === "1" || en === 0 || en === false,
+    virtual: (id !== null && /^virtual-/i.test(id)) || (dev !== null && /^virtual$/i.test(dev)) };
+}
+function normalizeAiring(raw) {
+  if (!isObj(raw)) return null;
+  const start = timeMs(raw.Time ?? raw.start ?? raw.Start);
+  if (start === null) return null;
+  const dur = num(raw.Duration ?? raw.duration), end = dur !== null && dur > 0 ? start + dur * 1000 : timeMs(raw.End ?? raw.end);
+  if (end === null || !(end > start)) return null;
+  return { start, end, title: first(raw, ["Title", "title"], str) || "Untitled", episodeTitle: first(raw, ["EpisodeTitle", "episodeTitle"], str) };
+}
+// /api/v1/all { id, title, episode_title, duration, playback_time, thumbnail_url, created_at, watched } or
+// /dvr/files { ID, Airing: { Title, EpisodeTitle, Image }, Duration, PlaybackTime, CreatedAt, Deleted, Watched }
+function normalizeRecording(raw) {
+  if (!isObj(raw) || raw.Deleted === true || raw.deleted === true) return null;
+  const air = isObj(raw.Airing) ? raw.Airing : {};
+  const id = first(raw, ["id", "ID", "Id"], str);
+  if (id === null || !/^\d+$/.test(id)) return null;
+  const title = first(raw, ["title", "Title"], str) ?? first(air, ["Title"], str);
+  const ep = first(raw, ["episode_title", "event_title", "EpisodeTitle"], str) ?? first(air, ["EpisodeTitle"], str);
+  if (title === null && ep === null) return null;
+  let created = null;
+  for (const k of ["created_at", "CreatedAt", "original_air_date", "airDate"]) { created = timeMs(raw[k]); if (created !== null) break; }
+  const dur = first(raw, ["duration", "Duration"], num), pos = first(raw, ["playback_time", "PlaybackTime", "position"], num);
+  return { id, title: title ?? ep, episodeTitle: title !== null ? ep : null, created, duration: dur > 0 ? dur : null,
+    position: pos > 0 ? pos : null, show: first(raw, ["show_id", "ShowID"], str) ?? (title ?? ep),
+    // the recording's own frame, and the show's artwork
+    thumb: first(raw, ["thumbnail_url", "Thumbnail"], str), art: first(raw, ["image_url"], str) ?? first(air, ["Image"], str),
+    watched: raw.watched === true || raw.Watched === true || raw.completed === true };
+}
+
+// ---------------------------------------------------------------- small helpers
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const store = { get: (k, d) => { try { const v = localStorage.getItem("launcher_" + k); return v === null ? d : v; } catch { return d; } },
+                set: (k, v) => { try { localStorage.setItem("launcher_" + k, v); } catch { } } };
+const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const fmtDay = ms => { const d = new Date(ms), t = new Date(); const y = new Date(t - 864e5);
+  return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); };
+const fmtDur = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
+function toast(text) { const t = $("#toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
+async function api(path) {
+  const r = await fetch(path, { cache: "no-store" }), body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+const S = { tab: "live", dvr: null, lineup: null, guide: null, recs: null, error: "", query: "" };
+// A DVR image: through this server when the DVR hosts it; as is when it's elsewhere on https.
+function imgSrc(u) {
+  if (!u) return null;
+  if (u.startsWith("/") && !u.startsWith("//")) return "/img?path=" + encodeURIComponent(u);
+  try {
+    const a = new URL(u), d = S.dvr || "";
+    if (a.host === d || `${a.hostname}:${a.port || "80"}` === d) return "/img?path=" + encodeURIComponent(a.pathname);
+    return a.protocol === "https:" ? u : null;
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------- playing
+const OS = /Mac/i.test(navigator.platform || navigator.userAgent) ? "mac" : /Win/i.test(navigator.platform || navigator.userAgent) ? "windows" : "linux";
+const playerSel = $("#player");
+playerSel.value = store.get("player", "playlist");
+playerSel.addEventListener("change", () => { store.set("player", playerSel.value); showTip(); });
+async function play(kind, key, title, start = 0) {
+  const base = `/play/${kind}/${encodeURIComponent(key)}`, qs = `title=${encodeURIComponent(title)}` + (start > 0 ? `&start=${Math.floor(start)}` : "");
+  const how = playerSel.value;
+  if (how === "playlist") {   // saved, not shown: Chrome plays a playlist it's shown in the tab
+    const a = el("a"); a.href = `${base}.m3u?${qs}`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+    return toast(`Opening ${title}`);
+  }
+  let url;
+  try { url = (await api(`${base}?${qs}&as=url`)).url; } catch (e) { return toast(e.message); }
+  if (how === "iina") { location.href = "iina://weblink?url=" + encodeURIComponent(url); toast(`Opening ${title} in IINA`); }
+  else if (how === "vlclink") { location.href = "vlc://" + url; toast(`Opening ${title} in VLC`); }
+  else showCopy(url);
+}
+function showCopy(url) {
+  const box = $("#copybox"), inp = $("#copyUrl");
+  inp.value = url; box.classList.add("show"); inp.focus(); inp.select();
+  // the clipboard API needs https; a plain-http page copies the selected text instead
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(() => toast("Copied")).catch(() => { });
+  else { try { if (document.execCommand("copy")) toast("Copied"); } catch { } }
+}
+$("#copyClose").onclick = () => $("#copybox").classList.remove("show");
+$("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.currentTarget.classList.remove("show"); });
+
+const TIPS = {
+  playlist: {
+    mac: "Play saves a small playlist file for your player to open. Set that up once: in Finder, select any <b>.m3u</b> file, choose Get Info → Open with → <b>VLC</b> (or IINA) → Change All. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads.",
+    windows: "Play saves a small playlist file for your player to open. Set that up once: right-click any <b>.m3u</b> file → Open with → Choose another app → <b>VLC</b> (or mpv) → Always. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>.",
+    linux: "Play saves a small playlist file for your player to open. Set that up once: in your file manager, right-click any <b>.m3u</b> file → Properties → Open With → <b>VLC</b> (or mpv, Celluloid) → Set as default. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>.",
+  },
+  iina: { mac: "Play opens the stream straight in <b>IINA</b>. The browser asks once whether to open IINA.", other: "IINA runs only on a Mac. Choose another way to play on this computer." },
+  vlclink: { any: "Play opens a <b>vlc://</b> link. That works only where VLC is set up to open those links; if nothing happens, choose the playlist file instead." },
+  copy: { any: "Play shows the stream's address, to paste into any player." },
+};
+function showTip() {
+  const how = playerSel.value, t = TIPS[how], text = t[OS] || t.other || t.any;
+  let tip = $("#tip");
+  if (store.get("tipDone", "") === how + OS) { if (tip) tip.remove(); return; }
+  if (!tip) { tip = el("div", "tip"); tip.id = "tip"; $("#main").prepend(tip); }
+  tip.innerHTML = `<p>${text}</p>`;
+  const b = el("button", "linkbtn", "Got it"); b.onclick = () => { store.set("tipDone", how + OS); tip.remove(); };
+  tip.appendChild(b);
+}
+
+// ---------------------------------------------------------------- the guide
+const HALF = 30 * 60000;
+function pxPerMin(view) { return Math.max(4, (view.clientWidth - parseFloat(getComputedStyle(document.body).getPropertyValue("--chan-w"))) / 180); } // three hours across
+function airingsFor(ch) { return (S.guide && S.guide.get(ch.number)) || []; }
+function matches(ch, q) {
+  if (!q) return true;
+  return [ch.number, ch.name].join(" ").toLowerCase().includes(q) || airingsFor(ch).some(a => [a.title, a.episodeTitle].join(" ").toLowerCase().includes(q));
+}
+function liveTitle(ch, a) { return `${ch.number} ${ch.name}` + (a ? ` - ${a.title}` : ""); }
+function onNow(ch, t) { return airingsFor(ch).find(a => a.start <= t && t < a.end) || null; }
+function renderGuide(main) {
+  const wrap = el("div", "guide"); wrap.id = "guide"; main.appendChild(wrap);
+  if (window.innerWidth <= 760) return renderList(wrap);
+  const t = Date.now(), q = S.query.toLowerCase(), ppm = pxPerMin(wrap);
+  const from = Math.floor(t / HALF) * HALF;   // anything on now starts at the left edge, title readable
+  let to = from + 6 * 3600000;
+  for (const list of S.guide.values()) for (const a of list) if (a.end > to) to = Math.min(a.end, from + 24 * 3600000);
+  const width = (to - from) / 60000 * ppm, x = ms => (ms - from) / 60000 * ppm;
+  const grid = el("div", "grid"); grid.style.width = `calc(var(--chan-w) + ${width}px)`;
+  const ruler = el("div", "ruler"), corner = el("div", "corner", fmtDay(t)), ticks = el("div", "ticks"); ticks.style.width = width + "px";
+  for (let m = from; m < to; m += HALF) {
+    const k = el("div", "tick num" + (new Date(m).getMinutes() === 0 ? " hour" : ""), fmtTime(m)); k.style.left = x(m) + "px"; ticks.appendChild(k);
+  }
+  const pill = el("div", "nowpill num", fmtTime(t)); pill.style.left = x(t) + "px"; ticks.appendChild(pill);
+  ruler.append(corner, ticks); grid.appendChild(ruler);
+  const body = el("div"); body.style.position = "relative";
+  let rows = 0;
+  for (const ch of S.lineup) {
+    if (!matches(ch, q)) continue;
+    rows++;
+    const row = el("div", "row" + (ch.virtual ? " virtual" : "")), lane = el("div", "lane"); lane.style.width = width + "px";
+    row.appendChild(chanCell(ch, t));
+    if (!ch.virtual) for (const a of airingsFor(ch)) {
+      if (a.end <= from || a.start >= to) continue;
+      const live = a.start <= t && t < a.end, past = a.end <= t;
+      const left = Math.max(0, x(a.start)), w = Math.max(6, x(Math.min(a.end, to)) - left - 4);
+      const p = el(live ? "button" : "div", "prog" + (live ? " live" : past ? " past" : ""));
+      p.style.left = left + 2 + "px"; p.style.width = w + "px";
+      p.appendChild(el("span", "pt", a.title));
+      p.appendChild(el("span", "ps num", a.episodeTitle ? `${fmtTime(a.start)} · ${a.episodeTitle}` : `${fmtTime(a.start)} – ${fmtTime(a.end)}`));
+      p.title = `${a.title}${a.episodeTitle ? ": " + a.episodeTitle : ""}\n${fmtTime(a.start)} – ${fmtTime(a.end)}`;
+      if (q && [a.title, a.episodeTitle].join(" ").toLowerCase().includes(q)) p.classList.add("hit");
+      if (live) {
+        p.style.setProperty("--done", Math.round((t - a.start) / (a.end - a.start) * 100) + "%");
+        const pl = el("span", "play", "▶"); pl.setAttribute("aria-hidden", "true"); p.appendChild(pl);
+        p.setAttribute("aria-label", `Play ${a.title} on ${ch.number} ${ch.name}`);
+        p.onclick = () => play("live", ch.number, liveTitle(ch, a));
+      } else if (!past) p.addEventListener("click", () => toast(`${a.title} starts at ${fmtTime(a.start)} on ${ch.name || ch.number}`));
+      lane.appendChild(p);
+    }
+    row.appendChild(lane); body.appendChild(row);
+  }
+  const line = el("div", "nowline"); line.style.left = `calc(var(--chan-w) + ${x(t)}px)`; body.appendChild(line);
+  grid.appendChild(body); wrap.appendChild(grid);
+  if (!rows) { wrap.textContent = ""; wrap.appendChild(el("div", "msg", q ? `Nothing in the guide matches “${S.query}”.` : "The DVR has no channels to show.")); return; }
+  // keep the scroll position across refreshes
+  wrap.scrollLeft = S.guideScroll || 0;
+  if (S.guideTop) wrap.scrollTop = S.guideTop;
+  wrap.addEventListener("scroll", () => { S.guideScroll = wrap.scrollLeft; S.guideTop = wrap.scrollTop; }, { passive: true });
+}
+function chanCell(ch, t, withNow) {
+  const c = el("button", "chan"), logo = el("div", "logo"), src = imgSrc(ch.logo);
+  if (src) { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer"; img.src = src;
+    img.onerror = () => { img.remove(); logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4))); }; logo.appendChild(img); }
+  else logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4)));
+  const cn = el("div", "cn");
+  cn.append(el("span", "cnum num", ch.number), el("span", "cname", ch.name || "Channel " + ch.number));
+  const a = onNow(ch, t);
+  if (withNow) { const n = el("span", "now"); n.textContent = a ? a.title : "No guide data"; if (a) n.appendChild(el("small", null, `  until ${fmtTime(a.end)}`)); cn.appendChild(n); }
+  c.append(logo, cn);
+  if (ch.virtual) { c.disabled = true; c.title = "Virtual channels play only in the Channels apps"; }
+  else { c.title = `Play ${ch.number} ${ch.name}`; c.onclick = () => play("live", ch.number, liveTitle(ch, a)); }
+  return c;
+}
+function renderList(wrap) {
+  wrap.classList.add("list");
+  const t = Date.now(), q = S.query.toLowerCase();
+  for (const ch of S.lineup) if (matches(ch, q)) { const row = el("div", "row"); row.appendChild(chanCell(ch, t, true)); wrap.appendChild(row); }
+  if (!wrap.children.length) wrap.appendChild(el("div", "msg", `Nothing in the guide matches “${S.query}”.`));
+}
+
+// ---------------------------------------------------------------- recordings
+function renderShelf(main) {
+  const wrap = el("div", "shelf"); main.appendChild(wrap);
+  const q = S.query.toLowerCase(), groups = new Map();
+  for (const r of S.recs) {
+    if (q && ![r.title, r.episodeTitle].join(" ").toLowerCase().includes(q)) continue;
+    if (!groups.has(r.show)) groups.set(r.show, []);
+    groups.get(r.show).push(r);
+  }
+  if (!groups.size) { wrap.appendChild(el("div", "msg", q ? `No recordings match “${S.query}”.` : "No recordings yet. Anything you record shows up here.")); return; }
+  const grid = el("div", "shows");
+  for (const eps of [...groups.values()].sort((a, b) => (b[0].created || 0) - (a[0].created || 0))) {
+    const title = eps[0].title, card = el("button", "show"), art = el("div", "art"), src = imgSrc(eps[0].art || eps[0].thumb);
+    if (src) art.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+    const unwatched = eps.filter(e => !e.watched).length;
+    if (unwatched && eps.some(e => !e.watched && !e.position)) art.appendChild(el("span", "new"));
+    if (eps.length > 1) art.appendChild(el("span", "count num", String(eps.length)));
+    card.append(art, el("span", "st", title),
+      el("span", "sm", eps.length > 1 ? `${eps.length} recordings, newest ${fmtDay(eps[0].created)}` : [eps[0].created && fmtDay(eps[0].created), eps[0].duration && fmtDur(eps[0].duration)].filter(Boolean).join(", ")));
+    card.onclick = () => openShow(title, eps);
+    grid.appendChild(card);
+  }
+  wrap.appendChild(grid);
+}
+function openShow(title, eps) {
+  const d = $("#drawer"); d.textContent = "";
+  const h = el("header"), x = el("button", "x", "×"); x.setAttribute("aria-label", "Close"); x.onclick = closeShow;
+  h.append(el("h2", null, title), x); d.appendChild(h);
+  const list = el("div", "eps");
+  for (const r of eps) {
+    const row = el("div", "ep"), th = el("div", "thumb"), src = imgSrc(r.thumb || r.art);
+    if (src) th.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+    const info = el("div");
+    info.appendChild(el("div", "et", r.episodeTitle || r.title));
+    info.appendChild(el("div", "em", [r.created && fmtDay(r.created), r.duration && fmtDur(r.duration), r.watched && "watched"].filter(Boolean).join(", ")));
+    const resume = !r.watched && r.position && r.duration && r.position < r.duration - 60;
+    if (resume) { const pg = el("div", "prg"), i = el("i"); i.style.width = Math.round(r.position / r.duration * 100) + "%"; pg.appendChild(i); info.appendChild(pg); }
+    const acts = el("div", "acts"), name = r.episodeTitle ? `${r.title} - ${r.episodeTitle}` : r.title;
+    const b = el("button", "btn", resume ? "▶ Resume" : "▶ Play"); b.onclick = () => play("rec", r.id, name, resume ? r.position : 0);
+    if (resume) b.title = "Resumes in VLC when it opens the playlist file; other players start at the beginning";
+    acts.appendChild(b);
+    if (resume) { const s = el("button", "btn quiet", "From the start"); s.onclick = () => play("rec", r.id, name, 0); acts.appendChild(s); }
+    row.append(th, info, acts); list.appendChild(row);
+  }
+  d.appendChild(list);
+  d.classList.add("open"); d.setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); x.focus();
+}
+function closeShow() { $("#drawer").classList.remove("open"); $("#drawer").setAttribute("aria-hidden", "true"); $("#scrim").classList.remove("show"); }
+$("#scrim").onclick = closeShow;
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeShow(); $("#copybox").classList.remove("show"); } });
+
+// ---------------------------------------------------------------- setup: finding the DVR
+async function renderSetup(main) {
+  const box = el("div", "setup");
+  box.innerHTML = `<h2>Find your Channels DVR</h2><p>Looking on your network…</p><div class="found"></div>
+    <div class="row2"><input type="text" id="addr" placeholder="Its address, e.g. 192.168.1.50:8089" aria-label="DVR address"><button class="btn" id="use">Connect</button></div>
+    <div class="err" id="setupErr"></div>`;
+  main.appendChild(box);
+  const use = async address => {
+    $("#setupErr").textContent = "";
+    try {
+      const r = await fetch("/api/dvr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ address }) });
+      const b = await r.json(); if (!r.ok) throw new Error(b.error);
+      S.dvr = b.dvr; showDvr(); load();
+    } catch (e) { $("#setupErr").textContent = e.message; }
+  };
+  $("#use").onclick = () => use($("#addr").value);
+  $("#addr").addEventListener("keydown", e => { if (e.key === "Enter") use($("#addr").value); });
+  try {
+    const { found } = await api("/api/discover");
+    box.querySelector("p").textContent = found.length ? "Found on your network:" : "No DVR answered on your network. Enter its address:";
+    for (const f of found) { const b = el("button", "btn quiet", `${f.name || "Channels DVR"} at ${f.address}`); b.onclick = () => use(f.address); box.querySelector(".found").appendChild(b); }
+  } catch { box.querySelector("p").textContent = "Enter your DVR's address:"; }
+}
+function showDvr() {
+  const l = $("#dvrLabel"); l.textContent = "";
+  if (!S.dvr) return;
+  l.appendChild(document.createTextNode(`DVR ${S.dvr} `));
+  const b = el("button", "linkbtn", "Change"); b.onclick = () => { S.dvr = null; S.lineup = S.guide = S.recs = null; render(); }; l.appendChild(b);
+}
+
+// ---------------------------------------------------------------- loading and drawing
+function render() {
+  $("#tabLive").setAttribute("aria-selected", S.tab === "live"); $("#tabRec").setAttribute("aria-selected", S.tab === "rec");
+  $("#q").placeholder = S.tab === "live" ? "Search channels and programs" : "Search recordings";
+  const main = $("#main"), tip = $("#tip"); main.textContent = ""; if (tip) main.appendChild(tip);
+  if (!S.dvr) return renderSetup(main);
+  if (S.error) { const m = el("div", "msg err", S.error + " "); const b = el("button", "linkbtn", "Try again"); b.onclick = load; m.appendChild(b); main.appendChild(m); return; }
+  if (S.tab === "live") { if (!S.lineup) return main.appendChild(el("div", "msg", "Reading the guide…")); renderGuide(main); }
+  else { if (!S.recs) return main.appendChild(el("div", "msg", "Reading your recordings…")); renderShelf(main); }
+}
+async function loadLive() {
+  const [lineup, guide] = await Promise.all([api("/api/lineup"), api("/api/guide?duration=21600")]);
+  const list = (Array.isArray(lineup) ? lineup : []).map(normalizeChannel).filter(c => c && !c.hidden);
+  const map = new Map();
+  for (const item of Array.isArray(guide) ? guide : []) {
+    const ch = normalizeChannel(item); if (!ch || !Array.isArray(item.Airings)) continue;
+    map.set(ch.number, item.Airings.map(normalizeAiring).filter(Boolean).sort((a, b) => a.start - b.start));
+    if (!ch.hidden && !list.some(c => c.number === ch.number)) list.push(ch);
+  }
+  S.lineup = list.sort((a, b) => parseFloat(a.number) - parseFloat(b.number) || a.number.localeCompare(b.number, undefined, { numeric: true }));
+  S.guide = map;
+}
+async function loadRecs() {
+  const list = await api("/api/recordings");
+  S.recs = (Array.isArray(list) ? list : []).map(normalizeRecording).filter(Boolean).sort((a, b) => (b.created || 0) - (a.created || 0));
+}
+async function load() {
+  S.error = ""; render();
+  try { await (S.tab === "live" ? loadLive() : loadRecs()); } catch (e) { S.error = e.message; }
+  render();
+}
+$("#tabLive").onclick = () => { if (S.tab === "live") return; S.tab = "live"; $("#q").value = S.query = ""; S.lineup ? render() : load(); };
+$("#tabRec").onclick = () => { if (S.tab === "rec") return; S.tab = "rec"; $("#q").value = S.query = ""; S.recs ? render() : load(); };
+let qt; $("#q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { S.query = e.target.value.trim(); render(); }, 150); });
+let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (S.tab === "live" && S.lineup) render(); }, 200); });
+// the red line moves every minute; the guide is read again every ten
+setInterval(() => { if (S.dvr && S.tab === "live" && S.lineup && !document.hidden) render(); }, 60000);
+setInterval(() => { if (S.dvr && S.lineup && !document.hidden) loadLive().then(() => { if (S.tab === "live") render(); }).catch(() => { }); }, 600000);
+
+(async () => {
+  showTip();
+  try { S.dvr = (await api("/api/status")).dvr; } catch { }
+  showDvr();
+  S.dvr ? load() : render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+# Portainer: Stacks → Add stack → Web editor → paste this → Deploy the stack.
+# Then open http://<server-ip>:8190.
+services:
+  channels-launcher:
+    build: .
+    container_name: channels-launcher
+    restart: unless-stopped
+    ports:
+      - "8190:8190"
+    environment:
+      # Your Channels DVR. Finding it automatically needs the host's network (network_mode: host, Linux only);
+      # otherwise set it here or enter it in the page.
+      DVR_ADDRESS: ""   # e.g. "192.168.1.50:8089"
+    volumes:
+      - channels-launcher-data:/data   # the DVR address you chose
+volumes:
+  channels-launcher-data:
