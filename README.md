@@ -31,7 +31,7 @@ Choose how **Play** works in the **Play in** menu. Each browser remembers its ow
 | VLC, mpv or other (playlist file) | The browser saves a small `.m3u` file and your player opens it | Make your player the app for `.m3u` files, and tell the browser to open them (Chrome: *Always open files of this type* on the first download; Firefox: *Do this automatically for files like this*). Safari always leaves them in Downloads |
 | IINA (Mac) | Opens the stream straight in IINA | The browser asks once whether to open IINA |
 | VLC link (vlc://) | Opens a `vlc://` link | Works only where VLC is set up to open those links |
-| Copy the stream address | Shows the address to paste into any player | None |
+| Copy the stream address | Copies the address in one click, to paste into any player | None |
 
 The page shows the setup steps for your computer the first time you choose each one.
 

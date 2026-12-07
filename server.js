@@ -209,7 +209,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/channels" && m === "GET") {
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
-      try { return send(res, 200, (await exportChannels()).map(({ url, ...c }) => c)); }
+      // each with its stream address as the viewer reaches it, so the page can copy it in the click itself
+      try { return send(res, 200, (await exportChannels()).map(c => ({ ...c, url: forViewer(onDvr(c.url), req) }))); }
       catch (e) { return send(res, 502, { error: e instanceof DvrNotSetUp ? e.message : `The DVR at ${dvr} didn't list its channels: ${why(e)}` }); }
     }
     if (p === "/api/guide" && m === "GET") {

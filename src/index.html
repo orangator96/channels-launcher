@@ -99,6 +99,10 @@
   .scrim { position: fixed; inset: 0; background: rgba(5,9,16,.5); z-index: 19; display: none; }
   .scrim.show { display: block; }
 
+  /* "Copied" on the thing that was clicked */
+  .copied { position: relative; }
+  .copied::after { content: "✓ Copied"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #2f9e6a; color: #fff; font-weight: 700; border-radius: inherit; animation: copied 1.4s forwards; pointer-events: none; z-index: 1; }
+  @keyframes copied { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
   .btn { border: 0; border-radius: 8px; padding: 7px 14px; background: var(--text); color: var(--base); font-weight: 700; cursor: pointer; white-space: nowrap; }
   .btn.quiet { background: none; color: var(--text); border: 1px solid var(--rule); font-weight: 600; }
   .x { background: none; border: 0; color: var(--dim); font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; }
@@ -133,7 +137,7 @@
     .dvr, .spacer { display: none; }
     .ep { grid-template-columns: 96px 1fr; } .ep .acts { grid-column: 1 / -1; flex-direction: row; }
   }
-  @media (prefers-reduced-motion: reduce) { .drawer, #toast { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .drawer, #toast { transition: none; } .copied::after { animation: none; } }
 </style>
 </head>
 <body>
@@ -161,7 +165,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div class="modal" id="copybox"><div role="dialog" aria-labelledby="copyH">
   <h3 id="copyH">Stream address</h3>
-  <p>Paste it into your player (in VLC: File → Open Network). It's the DVR's original stream, not transcoded.</p>
+  <p>This browser didn't allow copying, so here it is to copy (it's selected). Paste it into your player: in VLC, File → Open Network.</p>
   <input type="text" id="copyUrl" readonly>
   <button class="btn" id="copyClose">Done</button>
 </div></div>
@@ -246,13 +250,19 @@ const playerSel = $("#player");
 playerSel.value = store.get("player", "playlist");
 playerSel.addEventListener("change", () => { store.set("player", playerSel.value); showTip(); });
 // kind: live (channel number), rec (recording id; start = seconds in), virtual (recording id; aired = when its
-// airing began, unix seconds: the server works out how far in that is)
+// airing began, unix seconds: the server works out how far in that is). opts.url: the stream address, known
+// already, so Copy can copy in the click itself (browsers allow copying only during a click); opts.el: what was
+// clicked, to show "Copied" on.
 async function play(kind, key, title, opts = {}) {
+  const how = playerSel.value;
+  if (how === "copy") {
+    const url = opts.url || (kind === "live" ? null : `${S.origin}/dvr/files/${encodeURIComponent(key)}/stream.mpg?format=ts`);
+    if (url) return copyNow(url, title, opts.el);
+  }
   const base = `/play/${kind}/${encodeURIComponent(key)}`;
   const qs = new URLSearchParams({ title });
   if (opts.start > 0) qs.set("start", Math.floor(opts.start));
   if (opts.aired) qs.set("aired", Math.floor(opts.aired));
-  const how = playerSel.value;
   if (how === "playlist") {   // saved, not shown: Chrome plays a playlist it's shown in the tab
     const a = el("a"); a.href = `${base}.m3u?${qs}`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
     return toast(`Opening ${title}`);
@@ -266,12 +276,23 @@ async function play(kind, key, title, opts = {}) {
   } else if (how === "vlclink") { location.href = "vlc://" + r.url; toast(`Opening ${title} in VLC`); }
   else showCopy(r.url);
 }
+// Copy during the click. The clipboard API needs https or localhost; a plain-http page copies a selected text box.
+function copyNow(url, title, node) {
+  const done = () => {
+    toast(`Copied the stream address for ${title}`);
+    if (node) { node.classList.remove("copied"); void node.offsetWidth; node.classList.add("copied"); setTimeout(() => node.classList.remove("copied"), 1500); }
+  };
+  if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(url).then(done, () => showCopy(url)); return; }
+  const ta = el("textarea"); ta.value = url; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:-100px;opacity:0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch { }
+  ta.remove();
+  ok ? done() : showCopy(url);   // the browser refused: show the address to copy by hand
+}
+// Only when copying didn't work: the address, selected, to copy by hand
 function showCopy(url) {
   const box = $("#copybox"), inp = $("#copyUrl");
   inp.value = url; box.classList.add("show"); inp.focus(); inp.select();
-  // the clipboard API needs https; a plain-http page copies the selected text instead
-  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(url).then(() => toast("Copied")).catch(() => { });
-  else { try { if (document.execCommand("copy")) toast("Copied"); } catch { } }
 }
 $("#copyClose").onclick = () => $("#copybox").classList.remove("show");
 $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.currentTarget.classList.remove("show"); });
@@ -307,10 +328,10 @@ function matches(ch, q) {
 function liveTitle(ch, a) { return `${ch.number} ${ch.name}` + (a ? ` - ${a.title}` : ""); }
 // A virtual channel airs recordings on a schedule; the DVR streams the channel itself only to the Channels apps, so
 // play the recording it's airing, from the point the schedule has reached.
-function playChannel(ch, a) {
-  if (!ch.virtual) return play("live", ch.number, liveTitle(ch, a));
+function playChannel(ch, a, node) {
+  if (!ch.virtual) return play("live", ch.number, liveTitle(ch, a), { url: ch.url, el: node });
   if (!a || !a.file) return toast(`Nothing is airing on ${ch.name || ch.number} right now.`);
-  play("virtual", a.file, liveTitle(ch, a) + (a.episodeTitle ? ` - ${a.episodeTitle}` : ""), { aired: a.start / 1000 });
+  play("virtual", a.file, liveTitle(ch, a) + (a.episodeTitle ? ` - ${a.episodeTitle}` : ""), { aired: a.start / 1000, el: node });
 }
 function onNow(ch, t) { return airingsFor(ch).find(a => a.start <= t && t < a.end) || null; }
 function renderGuide(main) {
@@ -349,7 +370,7 @@ function renderGuide(main) {
         p.style.setProperty("--done", Math.round((t - a.start) / (a.end - a.start) * 100) + "%");
         const pl = el("span", "play", "▶"); pl.setAttribute("aria-hidden", "true"); p.appendChild(pl);
         p.setAttribute("aria-label", `Play ${a.title} on ${ch.number} ${ch.name}`);
-        p.onclick = () => playChannel(ch, a);
+        p.onclick = () => playChannel(ch, a, p);
       } else if (!past) p.addEventListener("click", () => toast(`${a.title} starts at ${fmtTime(a.start)} on ${ch.name || ch.number}`));
       lane.appendChild(p);
     }
@@ -382,7 +403,7 @@ function chanCell(ch, t, withNow) {
   const a = onNow(ch, t);
   if (withNow) { const n = el("span", "now"); n.textContent = a ? a.title : "No guide data"; if (a) n.appendChild(el("small", null, `  until ${fmtTime(a.end)}`)); cn.appendChild(n); }
   c.append(logo, cn);
-  c.title = `Play ${ch.number} ${ch.name}`; c.onclick = () => playChannel(ch, onNow(ch, Date.now()));
+  c.title = `Play ${ch.number} ${ch.name}`; c.onclick = () => playChannel(ch, onNow(ch, Date.now()), c);
   return c;
 }
 // From Channels Lineup: measure a logo's visible pixels. A mostly-transparent logo whose ink is dark gets a light
@@ -461,10 +482,10 @@ function openShow(title, eps) {
     const resume = !r.watched && r.position && r.duration && r.position < r.duration - 60;
     if (resume) { const pg = el("div", "prg"), i = el("i"); i.style.width = Math.round(r.position / r.duration * 100) + "%"; pg.appendChild(i); info.appendChild(pg); }
     const acts = el("div", "acts"), name = r.episodeTitle ? `${r.title} - ${r.episodeTitle}` : r.title;
-    const b = el("button", "btn", resume ? "▶ Resume" : "▶ Play"); b.onclick = () => play("rec", r.id, name, { start: resume ? r.position : 0 });
+    const b = el("button", "btn", resume ? "▶ Resume" : "▶ Play"); b.onclick = () => play("rec", r.id, name, { start: resume ? r.position : 0, el: b });
     if (resume) b.title = "Resumes in VLC (playlist file) and IINA; other players start at the beginning";
     acts.appendChild(b);
-    if (resume) { const s = el("button", "btn quiet", "From the start"); s.onclick = () => play("rec", r.id, name); acts.appendChild(s); }
+    if (resume) { const s = el("button", "btn quiet", "From the start"); s.onclick = () => play("rec", r.id, name, { el: s }); acts.appendChild(s); }
     row.append(th, info, acts); list.appendChild(row);
   }
   d.appendChild(list);
@@ -517,7 +538,7 @@ function render() {
 async function loadLive() {
   const [channels, guide] = await Promise.all([api("/api/channels"), api("/api/guide?duration=21600")]);
   // the DVR's playlist export: the channels it offers for playback
-  const list = (Array.isArray(channels) ? channels : []).map(c => ({ number: c.number, name: c.name, logo: c.logo || null, group: c.group, virtual: false }));
+  const list = (Array.isArray(channels) ? channels : []).map(c => ({ number: c.number, name: c.name, logo: c.logo || null, group: c.group, url: c.url, virtual: false }));
   const map = new Map();
   for (const item of Array.isArray(guide) ? guide : []) {
     const ch = normalizeChannel(item); if (!ch || !Array.isArray(item.Airings)) continue;

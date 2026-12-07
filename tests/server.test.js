@@ -41,7 +41,8 @@ test("against a mock DVR", async t => {
 
   const chans = await (await get("/api/channels")).json();
   assert.equal(chans.length, 15);
-  assert.deepEqual(Object.keys(chans[0]).sort(), ["group", "logo", "name", "number"]);   // no stream addresses for the page
+  assert.deepEqual(Object.keys(chans[0]).sort(), ["group", "logo", "name", "number", "url"]);
+  assert.match(chans[0].url, new RegExp(`^http://127\\.0\\.0\\.1:${dvrPort}/devices/ANY/channels/2\\.1/stream\\.mpg`));   // as the viewer reaches the DVR
   assert.ok(Array.isArray(await (await get("/api/guide")).json()));
   assert.ok((await (await get("/api/recordings")).json()).some(r => r.title === "Jeopardy!"));
 
