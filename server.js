@@ -120,14 +120,17 @@ const fileName = title => (String(title || "Channels").replace(/[^\w .()&'-]+/g,
 // ---------------------------------------------------------------- images
 // Channel logos and recording thumbnails on the DVR, for the page (which can't read the DVR itself). Only image
 // paths the DVR serves, and only replies that are images.
-const IMAGE_PATH = /^\/(?:dvr\/files\/\d+\/[\w.%-]+|tmc\/[\w./%-]+|images?\/[\w./%-]+|dvr\/uploads\/[\w./%-]+)$/i;
-async function proxyImage(res, p) {
-  if (!IMAGE_PATH.test(p) || p.includes("..")) return send(res, 404, { error: "not an image path" });
+const IMAGE_PATH = /^\/(?:dvr\/files\/\d+\/[\w.%-]+|tmsimg\/[\w./%-]+|tmc\/[\w./%-]+|images?\/[\w./%-]+|dvr\/uploads\/[\w./%-]+)$/i;
+// Size settings the DVR's copy of Gracenote's images takes (/tmsimg/...?w=360&h=270)
+const IMAGE_QUERY = /^(?:[a-z]{1,8}=\w{1,8})(?:&[a-z]{1,8}=\w{1,8}){0,5}$/i;
+async function proxyImage(res, full) {
+  const [p, q = ""] = String(full).split(/\?(.*)/s);
+  if (!IMAGE_PATH.test(p) || p.includes("..") || (q && !IMAGE_QUERY.test(q))) return send(res, 404, { error: "not an image path" });
   try {
-    const r = await request(dvr + p, { timeout: 15, accept: "image/*" });
+    const r = await request(dvr + p + (q ? "?" + q : ""), { timeout: 15, accept: "image/*" });
     const type = r.headers.get("content-type") || "";
     if (!/^image\//i.test(type)) return send(res, 404, { error: "not an image" });
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "public, max-age=3600" });
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "public, max-age=86400" });
     res.end(Buffer.from(await r.arrayBuffer()));
   } catch (e) { send(res, e.status === 404 ? 404 : 502, { error: why(e) }); }
 }
@@ -210,4 +213,4 @@ if (require.main === module) {
     console.log(`Channels Launcher: http://${opt.host === "0.0.0.0" ? "localhost" : opt.host}:${opt.port}/` + (dvr ? `  (DVR ${dvr})` : "  (no DVR yet: the page will find or ask for it)"));
   });
 }
-module.exports = { parseExport, playlist, fileName, IMAGE_PATH, server };
+module.exports = { parseExport, playlist, fileName, IMAGE_PATH, IMAGE_QUERY, server };

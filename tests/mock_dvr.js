@@ -24,7 +24,7 @@ function airings(i) {
   }
   return out;
 }
-const lineup = channels.map(([n, name], i) => ({ GuideNumber: n, GuideName: name, Logo: i % 3 === 0 ? `/tmc/logos/${n}.png` : "", ID: `c${i}` }));
+const lineup = channels.map(([n, name], i) => ({ GuideNumber: n, GuideName: name, Logo: i % 3 === 0 ? `/tmc/logos/${n}.png` : i % 3 === 1 ? `https://tmsimg.fancybits.co/assets/s${i}_ll.png?w=360&h=270` : "", ID: `c${i}` }));
 lineup.push({ GuideNumber: "3000", GuideName: "My Virtual", ID: "virtual-1", DeviceID: "VIRTUAL" });
 lineup.push({ GuideNumber: "99", GuideName: "Hidden one", ID: "h", Hidden: 1 });
 const guide = channels.map(([n, name], i) => ({ Channel: { Number: n, Name: name, Image: "" }, Airings: airings(i) }));
@@ -49,7 +49,8 @@ http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "audio/x-mpegurl" });
     return res.end("#EXTM3U\n" + channels.map(([n, name]) => `#EXTINF:-1 channel-id="${n}" channel-number="${n}" tvg-chno="${n}",${name}\nhttp://localhost:${port}/devices/ANY/channels/${n}/stream.mpg?format=ts&token=abc`).join("\n") + "\n");
   }
-  if (/^\/(tmc\/|dvr\/files\/\d+\/thumb)/.test(p)) { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(png); }
+  if (p.startsWith("/tmsimg/") && u.searchParams.get("w") !== "360") { res.writeHead(400); return res.end(); }
+  if (/^\/(tmc\/|tmsimg\/|dvr\/files\/\d+\/thumb)/.test(p)) { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(png); }
   if (p === "/dvr/files/1001/info.json") return json({ secret: true });
   res.writeHead(404); res.end("not found");
 }).listen(port, () => console.log("mock DVR on", port));

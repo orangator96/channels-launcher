@@ -228,15 +228,26 @@ async function api(path) {
   return body;
 }
 const S = { tab: "live", dvr: null, lineup: null, guide: null, recs: null, error: "", query: "" };
-// A DVR image: through this server when the DVR hosts it; as is when it's elsewhere on https.
+// Images come from the DVR, through this server: its own (logos, recording frames), and its copy of Gracenote's
+// (/tmsimg/..., the same files the guide links at tmsimg.fancybits.co). Anything else on https is used as is.
 function imgSrc(u) {
   if (!u) return null;
   if (u.startsWith("/") && !u.startsWith("//")) return "/img?path=" + encodeURIComponent(u);
   try {
     const a = new URL(u), d = S.dvr || "";
-    if (a.host === d || `${a.hostname}:${a.port || "80"}` === d) return "/img?path=" + encodeURIComponent(a.pathname);
+    if (a.host === d || `${a.hostname}:${a.port || "80"}` === d) return "/img?path=" + encodeURIComponent(a.pathname + a.search);
+    if (a.hostname === "tmsimg.fancybits.co") return "/img?path=" + encodeURIComponent("/tmsimg" + a.pathname + a.search);
     return a.protocol === "https:" ? u : null;
   } catch { return null; }
+}
+// Where to load an image from if the DVR doesn't have it: Gracenote's own server
+function imgFallback(u) { try { return new URL(u).hostname === "tmsimg.fancybits.co" ? u : null; } catch { return null; } }
+function setBg(node, u) {   // a background image, with the same fallback
+  const src = imgSrc(u); if (!src) return;
+  const probe = new Image(), alt = imgFallback(u);
+  probe.onload = () => node.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+  probe.onerror = () => { if (alt) node.style.backgroundImage = `url("${alt.replace(/"/g, "%22")}")`; };
+  probe.src = src;
 }
 
 // ---------------------------------------------------------------- playing
@@ -349,8 +360,9 @@ function renderGuide(main) {
 }
 function chanCell(ch, t, withNow) {
   const c = el("button", "chan"), logo = el("div", "logo"), src = imgSrc(ch.logo);
-  if (src) { const img = el("img"); img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer"; img.src = src;
-    img.onerror = () => { img.remove(); logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4))); }; logo.appendChild(img); }
+  if (src) { const img = el("img"), alt = imgFallback(ch.logo); img.alt = ""; img.loading = "lazy"; img.referrerPolicy = "no-referrer"; img.src = src;
+    img.onerror = () => { if (alt && img.src !== alt) { img.src = alt; return; } img.remove(); logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4))); };
+    logo.appendChild(img); }
   else logo.appendChild(el("span", null, (ch.name || ch.number).slice(0, 4)));
   const cn = el("div", "cn");
   cn.append(el("span", "cnum num", ch.number), el("span", "cname", ch.name || "Channel " + ch.number));
@@ -380,8 +392,8 @@ function renderShelf(main) {
   if (!groups.size) { wrap.appendChild(el("div", "msg", q ? `No recordings match “${S.query}”.` : "No recordings yet. Anything you record shows up here.")); return; }
   const grid = el("div", "shows");
   for (const eps of [...groups.values()].sort((a, b) => (b[0].created || 0) - (a[0].created || 0))) {
-    const title = eps[0].title, card = el("button", "show"), art = el("div", "art"), src = imgSrc(eps[0].art || eps[0].thumb);
-    if (src) art.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+    const title = eps[0].title, card = el("button", "show"), art = el("div", "art");
+    setBg(art, eps[0].art || eps[0].thumb);
     const unwatched = eps.filter(e => !e.watched).length;
     if (unwatched && eps.some(e => !e.watched && !e.position)) art.appendChild(el("span", "new"));
     if (eps.length > 1) art.appendChild(el("span", "count num", String(eps.length)));
@@ -398,8 +410,8 @@ function openShow(title, eps) {
   h.append(el("h2", null, title), x); d.appendChild(h);
   const list = el("div", "eps");
   for (const r of eps) {
-    const row = el("div", "ep"), th = el("div", "thumb"), src = imgSrc(r.thumb || r.art);
-    if (src) th.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`;
+    const row = el("div", "ep"), th = el("div", "thumb");
+    setBg(th, r.thumb || r.art);
     const info = el("div");
     info.appendChild(el("div", "et", r.episodeTitle || r.title));
     info.appendChild(el("div", "em", [r.created && fmtDay(r.created), r.duration && fmtDur(r.duration), r.watched && "watched"].filter(Boolean).join(", ")));

@@ -1,7 +1,7 @@
 // npm test   Unit checks of the playlist and image rules, then the app against tests/mock_dvr.js.
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), { spawn } = require("node:child_process"), path = require("node:path");
-const { parseExport, playlist, fileName, IMAGE_PATH } = require("../server.js");
+const { parseExport, playlist, fileName, IMAGE_PATH, IMAGE_QUERY } = require("../server.js");
 
 test("reads stream addresses from the DVR's channel export", () => {
   const m = parseExport('#EXTM3U\n#EXTINF:-1 channel-id="a" tvg-chno="2.1",WCBS\nhttp://d:8089/devices/ANY/channels/2.1/stream.mpg?format=ts&t=x\n' +
@@ -17,7 +17,8 @@ test("playlists: one entry, a resume point only for recordings that have one", (
   assert.equal(fileName(""), "Channels.m3u");
 });
 test("image proxy: DVR image paths only", () => {
-  for (const ok of ["/dvr/files/12/thumb.jpg", "/tmc/Images/abc.png", "/images/logo.png"]) assert.ok(IMAGE_PATH.test(ok), ok);
+  for (const ok of ["/dvr/files/12/thumb.jpg", "/tmc/Images/abc.png", "/images/logo.png", "/tmsimg/assets/p1_b_h9_ab.jpg"]) assert.ok(IMAGE_PATH.test(ok), ok);
+  assert.ok(IMAGE_QUERY.test("w=360&h=270")); assert.ok(!IMAGE_QUERY.test("w=360&x=http://evil")); assert.ok(!IMAGE_QUERY.test("a=1&b=2&c=3&d=4&e=5&f=6&g=7"));
   for (const bad of ["/devices/ANY/channels", "/dvr/files/12", "/dvr/files/12/x/y", "//evil/x.png", "/dvr/settings"]) assert.ok(!IMAGE_PATH.test(bad), bad);
 });
 
@@ -50,4 +51,6 @@ test("against a mock DVR", async t => {
   assert.equal((await get("/img?path=" + encodeURIComponent("/dvr/files/1001/thumb.jpg"))).status, 200);
   assert.equal((await get("/img?path=" + encodeURIComponent("/dvr/files/1001/info.json"))).status, 404);   // not an image
   assert.equal((await get("/img?path=" + encodeURIComponent("/devices/ANY/channels"))).status, 404);
+  assert.equal((await get("/img?path=" + encodeURIComponent("/tmsimg/assets/s1_ll.png?w=360&h=270"))).status, 200);   // the DVR's Gracenote copy, size kept
+  assert.equal((await get("/img?path=" + encodeURIComponent("/tmsimg/assets/s1_ll.png?w=360&q=http://x"))).status, 404);
 });

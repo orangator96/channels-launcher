@@ -45,6 +45,9 @@ Virtual channels are listed but can't be played: the DVR streams them only to th
 
 - `server.js` serves the page, reads the lineup, guide and recordings from the DVR, writes the playlist files and
   links, and passes on DVR images (only image paths, only replies that are images).
+- Logos and show artwork come from the DVR too. The guide links them at Gracenote's image server
+  (`tmsimg.fancybits.co`); the DVR keeps a copy of the same files at `/tmsimg/...`, which the page uses, falling back
+  to Gracenote only for an image the DVR doesn't have. So the page needs nothing from the internet.
 - `src/index.html` is the whole page: no build step, nothing loaded from the internet.
 - `src/dvr_io.js` is shared with [Channels Lineup](https://github.com/orangator96/channels-lineup): the DVR address
   rules, requests and plain-English errors.
