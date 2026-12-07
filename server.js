@@ -2,7 +2,7 @@
 // Channels Launcher: a small web page listing live TV and recordings from a Channels DVR, whose Play buttons hand the
 // DVR's original stream to a player on your computer (IINA, VLC, mpv) instead of a browser player, so the DVR
 // doesn't have to transcode. Video never passes through this server: it only serves the page, reads the guide and
-// recordings from the DVR, and writes the links.
+// recordings from the DVR, and writes the links. Images load straight from wherever the DVR's listings point.
 //   node server.js [DVR_ADDRESS] [--port 8190] [--host 127.0.0.1]
 // Node 20+, no packages.
 "use strict";
@@ -79,61 +79,63 @@ async function discover() {
   return ok.filter(Boolean);
 }
 
-// ---------------------------------------------------------------- stream addresses
-// The DVR's own playlist export lists each channel's exact stream.mpg address (with a session token where the DVR
-// uses one), so live addresses come from it, read again every few minutes. A channel missing from it gets the
-// usual address. Recordings play from /dvr/files/<id>/stream.mpg.
-let exportCache = null; // { at, byNumber: Map(number -> url) }
+// ---------------------------------------------------------------- channels and stream addresses
+// The DVR's own playlist export is the channel list: what it offers for playback, each with its name, logo, group
+// and exact stream.mpg address (with a sign-in token where the DVR uses one). Read again every few minutes.
+// Recordings play from /dvr/files/<id>/stream.mpg.
+let exportCache = null; // { at, channels: [{ number, name, logo, group, url }] }
 const EXPORT_TTL = 5 * 60 * 1000;
+const attr = (line, name) => { const m = new RegExp(`${name}="([^"]*)"`).exec(line); return m ? m[1] : ""; };
 function parseExport(text) {
-  const byNumber = new Map(); let num = null;
+  const channels = [], seen = new Set(); let info = null;
   for (const raw of String(text).split(/\r?\n/)) {
     const line = raw.trim();
-    if (/^#EXTINF/i.test(line)) { const m = /(?:channel-number|tvg-chno)="([^"]+)"/.exec(line); num = m ? m[1] : null; continue; }
+    if (/^#EXTINF/i.test(line)) {
+      const number = attr(line, "tvg-chno") || attr(line, "channel-number");
+      const comma = line.indexOf(",", line.lastIndexOf('"') + 1);
+      info = number ? { number, name: (comma >= 0 ? line.slice(comma + 1) : "").trim() || attr(line, "tvg-name"),
+        logo: attr(line, "tvg-logo"), group: attr(line, "group-title") } : null;
+      continue;
+    }
     if (!line || line.startsWith("#")) continue;
-    if (num && /\/stream\.mpg(\?|$)/.test(line) && !byNumber.has(num)) byNumber.set(num, line);
-    num = null;
+    if (info && /\/stream\.mpg(\?|$)/.test(line) && !seen.has(info.number)) { seen.add(info.number); channels.push({ ...info, url: line }); }
+    info = null;
   }
-  return byNumber;
+  return channels;
 }
-async function liveUrl(number) {
+async function exportChannels() {
   if (!exportCache || Date.now() - exportCache.at > EXPORT_TTL) {
-    try { exportCache = { at: Date.now(), byNumber: parseExport(await (await request(dvr + "/devices/ANY/channels.m3u?format=ts", { timeout: 15 })).text()) }; }
-    catch (e) { console.warn("Couldn't read the DVR's channel export:", why(e)); exportCache = { at: Date.now(), byNumber: new Map() }; }
+    const channels = parseExport(await (await request(dvr + "/devices/ANY/channels.m3u?format=ts", { timeout: 20 })).text());
+    exportCache = { at: Date.now(), channels };
   }
-  const found = exportCache.byNumber.get(number);
-  if (found) { const u = new URL(found), base = new URL(dvr); u.protocol = base.protocol; u.host = base.host; return u.href; }
-  return `${dvr}/devices/ANY/channels/${encodeURIComponent(number)}/stream.mpg?format=ts`;
+  return exportCache.channels;
 }
+// The export's addresses use the DVR's own address for itself; links use the DVR as this setup reaches it.
+function onDvr(url) { const u = new URL(url), base = new URL(dvr); u.protocol = base.protocol; u.host = base.host; return u.href; }
 const recUrl = id => `${dvr}/dvr/files/${encodeURIComponent(id)}/stream.mpg?format=ts`;
-// ...then pointed at the DVR as the viewer's computer reaches it
+// ...and then as the viewer's computer reaches it
 function forViewer(url, req) { const u = new URL(url), v = new URL(dvrForViewer(req)); u.protocol = v.protocol; u.host = v.host; return u.href; }
 
+// A virtual channel airs a recording with its commercials cut out, so a point in the airing is later in the file:
+// past every commercial break already skipped. commercials is the file's flat list [start, end, start, end, ...].
+function virtualOffset(elapsed, commercials) {
+  let p = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0;
+  if (!Array.isArray(commercials)) return p;
+  for (let i = 0; i + 1 < commercials.length; i += 2) {
+    const a = commercials[i], b = commercials[i + 1];
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) continue;
+    if (p >= a) p += b - a; else break;
+  }
+  return p;
+}
+
 // A playlist the browser saves rather than plays (Chrome plays an .m3u it is shown inline), named after the title.
-// start (seconds) resumes a recording in VLC; other players start at the beginning.
+// start (seconds) is where VLC starts playing.
 function playlist(title, url, start) {
   const t = String(title || "Channels").replace(/[\r\n,]+/g, " ").replace(/\s+/g, " ").trim();
   return "#EXTM3U\n" + `#EXTINF:-1,${t}\n` + (start > 0 ? `#EXTVLCOPT:start-time=${Math.floor(start)}\n` : "") + url + "\n";
 }
 const fileName = title => (String(title || "Channels").replace(/[^\w .()&'-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Channels") + ".m3u";
-
-// ---------------------------------------------------------------- images
-// Channel logos and recording thumbnails on the DVR, for the page (which can't read the DVR itself). Only image
-// paths the DVR serves, and only replies that are images.
-const IMAGE_PATH = /^\/(?:dvr\/files\/\d+\/[\w.%-]+|tmsimg\/[\w./%-]+|tmc\/[\w./%-]+|images?\/[\w./%-]+|dvr\/uploads\/[\w./%-]+)$/i;
-// Size settings the DVR's copy of Gracenote's images takes (/tmsimg/...?w=360&h=270)
-const IMAGE_QUERY = /^(?:[a-z]{1,8}=\w{1,8})(?:&[a-z]{1,8}=\w{1,8}){0,5}$/i;
-async function proxyImage(res, full) {
-  const [p, q = ""] = String(full).split(/\?(.*)/s);
-  if (!IMAGE_PATH.test(p) || p.includes("..") || (q && !IMAGE_QUERY.test(q))) return send(res, 404, { error: "not an image path" });
-  try {
-    const r = await request(dvr + p + (q ? "?" + q : ""), { timeout: 15, accept: "image/*" });
-    const type = r.headers.get("content-type") || "";
-    if (!/^image\//i.test(type)) return send(res, 404, { error: "not an image" });
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "public, max-age=86400" });
-    res.end(Buffer.from(await r.arrayBuffer()));
-  } catch (e) { send(res, e.status === 404 ? 404 : 502, { error: why(e) }); }
-}
 
 // ---------------------------------------------------------------- HTTP
 function send(res, status, body, headers = {}) {
@@ -161,7 +163,7 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname, m = req.method;
   try {
     if (p === "/" && m === "GET") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(PAGE); }
-    if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null });
+    if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null, origin: dvr ? dvrForViewer(req) : null });
     if (p === "/api/discover" && m === "GET") return send(res, 200, { found: await discover() });
     if (p === "/api/dvr" && m === "POST") {
       const body = await readJson(req), want = String(body.address || "").trim();
@@ -172,7 +174,11 @@ const server = http.createServer(async (req, res) => {
       saveDvr(base);
       return send(res, 200, { dvr: base.replace(/^https?:\/\//, "") });
     }
-    if (p === "/api/lineup" && m === "GET") return passJson(res, "/devices/ANY/channels");
+    if (p === "/api/channels" && m === "GET") {
+      if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
+      try { return send(res, 200, (await exportChannels()).map(({ url, ...c }) => c)); }
+      catch (e) { return send(res, 502, { error: e instanceof DvrNotSetUp ? e.message : `The DVR at ${dvr} didn't list its channels: ${why(e)}` }); }
+    }
     if (p === "/api/guide" && m === "GET") return passJson(res, "/devices/ANY/guide?duration=" + Math.min(86400, Math.max(3600, Number(url.searchParams.get("duration")) || 14400)));
     if (p === "/api/recordings" && m === "GET") { // the DVR's newer list first, then the older one
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
@@ -183,19 +189,33 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 502, { error: `The DVR at ${dvr} didn't list its recordings: ${last ? why(last) : "unexpected reply"}` });
     }
-    if (p === "/img" && m === "GET") { if (!dvr) return send(res, 404, {}); return proxyImage(res, url.searchParams.get("path") || ""); }
 
-    // /play/live/<number>?title=..&as=m3u|url    /play/rec/<id>?title=..&start=..&as=m3u|url
-    const pm = /^\/play\/(live|rec)\/([^/]+?)(?:\.m3u)?$/.exec(p);
+    // /play/live/<number>   /play/rec/<id>?start=<s>   /play/virtual/<id>?aired=<unix s when the airing began>
+    // each with &title=..; as=url answers { url, start } instead of a playlist file
+    const pm = /^\/play\/(live|rec|virtual)\/([^/]+?)(?:\.m3u)?$/.exec(p);
     if (pm && m === "GET") {
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
-      const key = decodeURIComponent(pm[2]);
-      if (pm[1] === "live" && !/^[\w.-]{1,20}$/.test(key)) return send(res, 400, { error: "bad channel number" });
-      if (pm[1] === "rec" && !/^\d{1,20}$/.test(key)) return send(res, 400, { error: "bad recording id" });
-      const stream = forViewer(pm[1] === "live" ? await liveUrl(key) : recUrl(key), req);
+      const kind = pm[1], key = decodeURIComponent(pm[2]);
+      if (kind === "live" && !/^[\w.-]{1,20}$/.test(key)) return send(res, 400, { error: "bad channel number" });
+      if (kind !== "live" && !/^\d{1,20}$/.test(key)) return send(res, 400, { error: "bad recording id" });
+      let stream, start = 0;
+      if (kind === "live") {
+        const ch = (await exportChannels()).find(c => c.number === key);
+        if (!ch) return send(res, 404, { error: `Channel ${key} isn't one the DVR offers for playback.` });
+        stream = onDvr(ch.url);
+      } else {
+        stream = recUrl(key);
+        if (kind === "rec") start = Math.max(0, Number(url.searchParams.get("start")) || 0);
+        else {
+          const aired = Number(url.searchParams.get("aired"));
+          let commercials = null;
+          try { const f = await dvrJson(`/dvr/files/${key}`, 15); commercials = f && (f.Commercials || f.commercials); } catch { /* start without them */ }
+          start = Number.isFinite(aired) && aired > 0 ? virtualOffset(Date.now() / 1000 - aired, commercials) : 0;
+        }
+      }
+      stream = forViewer(stream, req);
       const title = (url.searchParams.get("title") || "").slice(0, 200);
-      if (url.searchParams.get("as") === "url") return send(res, 200, { url: stream });
-      const start = pm[1] === "rec" ? Math.max(0, Number(url.searchParams.get("start")) || 0) : 0;
+      if (url.searchParams.get("as") === "url") return send(res, 200, { url: stream, start: Math.floor(start) });
       return send(res, 200, playlist(title, stream, start), {
         "Content-Type": "audio/x-mpegurl; charset=utf-8",
         "Content-Disposition": `attachment; filename="${fileName(title)}"`,
@@ -213,4 +233,4 @@ if (require.main === module) {
     console.log(`Channels Launcher: http://${opt.host === "0.0.0.0" ? "localhost" : opt.host}:${opt.port}/` + (dvr ? `  (DVR ${dvr})` : "  (no DVR yet: the page will find or ask for it)"));
   });
 }
-module.exports = { parseExport, playlist, fileName, IMAGE_PATH, IMAGE_QUERY, server };
+module.exports = { parseExport, virtualOffset, playlist, fileName, server };

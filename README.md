@@ -35,19 +35,19 @@ Choose how **Play** works in the **Play in** menu. Each browser remembers its ow
 
 The page shows the setup steps for your computer the first time you choose each one.
 
-Live channels use the stream addresses from the DVR's own channel playlist (`/devices/ANY/channels.m3u`), which
-include a sign-in token when your DVR uses one. Recordings play from `/dvr/files/<id>/stream.mpg`. **Resume** starts
-where you left off in VLC when it opens the playlist file; other players start at the beginning.
+The channel list, logos and stream addresses come from the DVR's own channel playlist (`/devices/ANY/channels.m3u`):
+the channels it offers for playback, with a sign-in token in the address when your DVR uses one. Recordings play
+from `/dvr/files/<id>/stream.mpg`. **Resume** starts where you left off in VLC (playlist file) and IINA; other
+players start at the beginning.
 
-Virtual channels are listed but can't be played: the DVR streams them only to the Channels apps.
+Virtual channels play too. The DVR streams a virtual channel itself only to the Channels apps, so Play opens the
+recording it's airing, from the point its schedule has reached (skipping the commercials the schedule cuts out).
 
 ## How it works
 
-- `server.js` serves the page, reads the lineup, guide and recordings from the DVR, writes the playlist files and
-  links, and passes on DVR images (only image paths, only replies that are images).
-- Logos and show artwork come from the DVR too. The guide links them at Gracenote's image server
-  (`tmsimg.fancybits.co`); the DVR keeps a copy of the same files at `/tmsimg/...`, which the page uses, falling back
-  to Gracenote only for an image the DVR doesn't have. So the page needs nothing from the internet.
+- `server.js` serves the page, reads the channel playlist, guide and recordings from the DVR (the page can't read
+  them itself: the DVR doesn't allow that from other sites), and writes the playlist files and links.
+- Logos and artwork load straight from the URLs in the DVR's listings, wherever they point.
 - `src/index.html` is the whole page: no build step, nothing loaded from the internet.
 - `src/dvr_io.js` is shared with [Channels Lineup](https://github.com/orangator96/channels-lineup): the DVR address
   rules, requests and plain-English errors.

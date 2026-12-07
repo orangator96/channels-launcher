@@ -1,25 +1,30 @@
-// npm test   Unit checks of the playlist and image rules, then the app against tests/mock_dvr.js.
+// npm test   Unit checks of the export reader, playlists and virtual-channel offsets, then the app against tests/mock_dvr.js.
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), { spawn } = require("node:child_process"), path = require("node:path");
-const { parseExport, playlist, fileName, IMAGE_PATH, IMAGE_QUERY } = require("../server.js");
+const { parseExport, virtualOffset, playlist, fileName } = require("../server.js");
 
-test("reads stream addresses from the DVR's channel export", () => {
-  const m = parseExport('#EXTM3U\n#EXTINF:-1 channel-id="a" tvg-chno="2.1",WCBS\nhttp://d:8089/devices/ANY/channels/2.1/stream.mpg?format=ts&t=x\n' +
-    '#EXTINF:-1 channel-number="6010",ESPN\r\nhttp://d:8089/devices/ANY/channels/6010/stream.mpg\n#EXTINF:-1,No number\nhttp://d/x/stream.mpg\n');
-  assert.equal(m.get("2.1"), "http://d:8089/devices/ANY/channels/2.1/stream.mpg?format=ts&t=x");
-  assert.equal(m.get("6010"), "http://d:8089/devices/ANY/channels/6010/stream.mpg");
-  assert.equal(m.size, 2);
+test("reads the DVR's playlist export: number, name, logo, group, stream address", () => {
+  const ch = parseExport('#EXTM3U\n\n#EXTINF:-1 channel-id="2.1" tvg-chno="2.1" tvg-logo="https://x/a.png?w=360&h=270" tvg-name="WDTNDT" group-title="Favorites",NBC, Inc\n' +
+    'http://d:8089/devices/ANY/channels/2.1/stream.mpg?format=ts&t=x\n\n#EXTINF:-1 channel-number="6010",ESPN\r\nhttp://d:8089/devices/ANY/channels/6010/stream.mpg\n' +
+    '#EXTINF:-1,No number\nhttp://d/x/stream.mpg\n#EXTINF:-1 tvg-chno="2.1",Duplicate\nhttp://d/dup/stream.mpg\n');
+  assert.deepEqual(ch[0], { number: "2.1", name: "NBC, Inc", logo: "https://x/a.png?w=360&h=270", group: "Favorites", url: "http://d:8089/devices/ANY/channels/2.1/stream.mpg?format=ts&t=x" });
+  assert.equal(ch[1].number, "6010"); assert.equal(ch[1].name, "ESPN"); assert.equal(ch[1].logo, "");
+  assert.equal(ch.length, 2);
 });
-test("playlists: one entry, a resume point only for recordings that have one", () => {
+test("virtual channels: a point in the airing is later in the file, past the commercials already cut", () => {
+  const c = [60, 120, 240, 300];
+  assert.equal(virtualOffset(30, c), 30);       // before the first break
+  assert.equal(virtualOffset(100, c), 160);     // past one 60 s break
+  assert.equal(virtualOffset(400, c), 520);     // past both
+  assert.equal(virtualOffset(100, null), 100);
+  assert.equal(virtualOffset(-5, c), 0);
+  assert.equal(virtualOffset(100, [60, 50, "x", 9]), 100);   // nonsense breaks are ignored
+});
+test("playlists: one entry, a start point only when there is one", () => {
   assert.equal(playlist("A, B\nC", "http://x/s.mpg", 0), "#EXTM3U\n#EXTINF:-1,A B C\nhttp://x/s.mpg\n");
   assert.match(playlist("Show", "http://x/s.mpg", 95.7), /#EXTVLCOPT:start-time=95\n/);
   assert.equal(fileName('Jeopardy! "x"/y'), "Jeopardy x y.m3u");
   assert.equal(fileName(""), "Channels.m3u");
-});
-test("image proxy: DVR image paths only", () => {
-  for (const ok of ["/dvr/files/12/thumb.jpg", "/tmc/Images/abc.png", "/images/logo.png", "/tmsimg/assets/p1_b_h9_ab.jpg"]) assert.ok(IMAGE_PATH.test(ok), ok);
-  assert.ok(IMAGE_QUERY.test("w=360&h=270")); assert.ok(!IMAGE_QUERY.test("w=360&x=http://evil")); assert.ok(!IMAGE_QUERY.test("a=1&b=2&c=3&d=4&e=5&f=6&g=7"));
-  for (const bad of ["/devices/ANY/channels", "/dvr/files/12", "/dvr/files/12/x/y", "//evil/x.png", "/dvr/settings"]) assert.ok(!IMAGE_PATH.test(bad), bad);
 });
 
 test("against a mock DVR", async t => {
@@ -29,28 +34,35 @@ test("against a mock DVR", async t => {
   t.after(() => kids.forEach(k => k.kill()));
   const B = `http://127.0.0.1:${appPort}`;
   for (let i = 0; i < 50; i++) { try { await fetch(B + "/api/status"); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
-  const get = (p, h) => fetch(B + p, { headers: h });
-
-  assert.ok((await (await get("/api/lineup")).json()).length > 10);
-  assert.ok(Array.isArray(await (await get("/api/guide")).json()));
-  const recs = await (await get("/api/recordings")).json();
-  assert.ok(recs.some(r => r.title === "Jeopardy!"));
-
-  const live = await get("/play/live/6010.m3u?title=ESPN");
-  assert.equal(live.headers.get("content-disposition"), 'attachment; filename="ESPN.m3u"');
-  assert.match(await live.text(), /channels\/6010\/stream\.mpg\?format=ts&token=abc/);   // the export's address, token and all
-
-  // a DVR known here as localhost is, for the viewer's player, the host they opened this page on
-  const u = await new Promise((resolve, reject) => require("node:http").get(B + "/play/rec/1002?as=url", { headers: { Host: "tvbox.local:8190" } }, r => {
+  const get = p => fetch(B + p);
+  const viaHost = (p, host) => new Promise((resolve, reject) => require("node:http").get(B + p, { headers: { Host: host } }, r => {
     let s = ""; r.on("data", c => s += c); r.on("end", () => resolve(JSON.parse(s)));
   }).on("error", reject));   // fetch() ignores a Host header
-  assert.equal(u.url, `http://tvbox.local:${dvrPort}/dvr/files/1002/stream.mpg?format=ts`);
+
+  const chans = await (await get("/api/channels")).json();
+  assert.equal(chans.length, 15);
+  assert.deepEqual(Object.keys(chans[0]).sort(), ["group", "logo", "name", "number"]);   // no stream addresses for the page
+  assert.ok(Array.isArray(await (await get("/api/guide")).json()));
+  assert.ok((await (await get("/api/recordings")).json()).some(r => r.title === "Jeopardy!"));
+
+  // live: the export's address and token, on the DVR as the viewer reaches it (the export names it 192.0.2.10)
+  const live = await get("/play/live/6010.m3u?title=ESPN");
+  assert.equal(live.headers.get("content-disposition"), 'attachment; filename="ESPN.m3u"');
+  // (the DVR is localhost here, so the address is the one this request came in on)
+  assert.match(await live.text(), new RegExp(`http://127\\.0\\.0\\.1:${dvrPort}/devices/ANY/channels/6010/stream\\.mpg\\?format=ts&token=abc`));
+  assert.equal((await get("/play/live/1.1.m3u")).status, 404);   // not in the export (a virtual channel)
+
+  // a DVR known here as localhost is, for the viewer's player, the host they opened this page on
+  assert.equal((await viaHost("/play/rec/1002?as=url&start=90", "tvbox.local:8190")).url, `http://tvbox.local:${dvrPort}/dvr/files/1002/stream.mpg?format=ts`);
+  assert.equal((await viaHost("/api/status", "tvbox.local:8190")).origin, `http://tvbox.local:${dvrPort}`);
+
+  // virtual: aired 600 s ago with 2 min of commercials cut before then -> about 720 s into the file
+  const v = await (await get(`/play/virtual/1050?as=url&aired=${Math.floor(Date.now() / 1000) - 600}`)).json();
+  assert.match(v.url, /\/dvr\/files\/1050\/stream\.mpg/);
+  assert.ok(v.start >= 718 && v.start <= 722, `start ${v.start}`);
+  assert.match(await (await get(`/play/virtual/1050.m3u?aired=${Math.floor(Date.now() / 1000) - 600}`)).text(), /#EXTVLCOPT:start-time=7(19|2[0-2])\n/);
 
   assert.equal((await get("/play/live/..%2F..%2Fx.m3u")).status, 400);
   assert.equal((await get("/play/rec/12a")).status, 400);
-  assert.equal((await get("/img?path=" + encodeURIComponent("/dvr/files/1001/thumb.jpg"))).status, 200);
-  assert.equal((await get("/img?path=" + encodeURIComponent("/dvr/files/1001/info.json"))).status, 404);   // not an image
-  assert.equal((await get("/img?path=" + encodeURIComponent("/devices/ANY/channels"))).status, 404);
-  assert.equal((await get("/img?path=" + encodeURIComponent("/tmsimg/assets/s1_ll.png?w=360&h=270"))).status, 200);   // the DVR's Gracenote copy, size kept
-  assert.equal((await get("/img?path=" + encodeURIComponent("/tmsimg/assets/s1_ll.png?w=360&q=http://x"))).status, 404);
+  assert.equal((await get("/img?path=%2Fdevices%2FANY%2Fchannels")).status, 404);   // no image proxy any more
 });

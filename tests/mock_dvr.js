@@ -24,17 +24,23 @@ function airings(i) {
   }
   return out;
 }
-const lineup = channels.map(([n, name], i) => ({ GuideNumber: n, GuideName: name, Logo: i % 3 === 0 ? `/tmc/logos/${n}.png` : i % 3 === 1 ? `https://tmsimg.fancybits.co/assets/s${i}_ll.png?w=360&h=270` : "", ID: `c${i}` }));
-lineup.push({ GuideNumber: "3000", GuideName: "My Virtual", ID: "virtual-1", DeviceID: "VIRTUAL" });
-lineup.push({ GuideNumber: "99", GuideName: "Hidden one", ID: "h", Hidden: 1 });
-const guide = channels.map(([n, name], i) => ({ Channel: { Number: n, Name: name, Image: "" }, Airings: airings(i) }));
+// logos as a real export has them: on this DVR, on another server, or none
+const logo = (n, i) => i % 3 === 0 ? `http://localhost:${port}/tmc/logos/${n}.png` : i % 3 === 1 ? `http://127.0.0.1:${port}/tmc/other/${n}.png` : "";
+const lineup = channels.map(([n, name], i) => ({ GuideNumber: n, GuideName: name, Logo: logo(n, i) }));
+lineup.push({ GuideNumber: "1.1", GuideName: "MASH", ID: "virtual-2" });
+lineup.push({ GuideNumber: "99", GuideName: "Hidden one", Hidden: 1 });
+const guide = channels.map(([n, name], i) => ({ Channel: { Number: n, Name: name, Image: logo(n, i), ChannelID: `c${i}`, DeviceID: "TVE" }, Airings: airings(i) }));
+// a virtual channel: recording 1050 airing since 10 minutes ago, its commercials cut out (2 min of them in the first 5)
+guide.push({ Channel: { Number: "1.1", Name: "MASH", ChannelID: "virtual-2", DeviceID: "VIRTUAL", Image: "" },
+  Airings: [{ Time: Math.floor(now / 1000) - 600, Duration: 1500, Title: "M*A*S*H", EpisodeTitle: "Payday", Source: "virtual/file/1050" }] });
+const files = { 1050: { ID: "1050", Duration: 1800, Commercials: [60, 120, 240, 300, 1200, 1260] } };
 const recs = [];
 const recShows = [["The Great British Baking Show", 4], ["Jeopardy!", 6], ["Antiques Roadshow", 3], ["The Fugitive", 1], ["Chopped", 2], ["Below Deck", 5]];
 let id = 1000;
 for (const [title, n] of recShows) for (let e = 0; e < n; e++) {
   id++;
-  recs.push({ id: String(id), show_id: "s" + title.length, image_url: `/tmc/art/${title.length}.png`, title, episode_title: n > 1 ? `Episode ${e + 1}` : null, duration: 3600 + (id % 3) * 1800,
-    playback_time: e === 0 ? 900 : 0, watched: e === 2, created_at: (now - (id % 40) * 86400000 / 3), thumbnail_url: `/dvr/files/${id}/thumb.jpg` });
+  recs.push({ id: String(id), show_id: "s" + title.length, image_url: `http://localhost:${port}/tmc/art/${title.length}.png`, title, episode_title: n > 1 ? `Episode ${e + 1}` : null, duration: 3600 + (id % 3) * 1800,
+    playback_time: e === 0 ? 900 : 0, watched: e === 2, created_at: (now - (id % 40) * 86400000 / 3), thumbnail_url: `http://localhost:${port}/dvr/files/${id}/thumb.jpg` });
 }
 recs.push({ id: "1999", title: "Deleted thing", deleted: true });
 
@@ -45,12 +51,13 @@ http.createServer((req, res) => {
   if (p === "/devices/ANY/channels") return json(lineup);
   if (p === "/devices/ANY/guide") return json(guide);
   if (p === "/api/v1/all") return json(recs);
-  if (p === "/devices/ANY/channels.m3u") {
-    res.writeHead(200, { "Content-Type": "audio/x-mpegurl" });
-    return res.end("#EXTM3U\n" + channels.map(([n, name]) => `#EXTINF:-1 channel-id="${n}" channel-number="${n}" tvg-chno="${n}",${name}\nhttp://localhost:${port}/devices/ANY/channels/${n}/stream.mpg?format=ts&token=abc`).join("\n") + "\n");
+  if (p === "/devices/ANY/channels.m3u") {   // the DVR's own address for itself, and a token as some DVRs add
+    res.writeHead(200, { "Content-Type": "application/x-mpegurl" });
+    return res.end("#EXTM3U\n\n" + channels.map(([n, name], i) => `#EXTINF:-1 channel-id="${n}" tvg-id="${n}" tvg-chno="${n}" tvg-logo="${logo(n, i)}" tvc-guide-stationid="${50000 + i}" tvg-name="${name.toUpperCase()}" group-title="${i < 5 ? "Favorites" : "HD"}",${name}\nhttp://192.0.2.10:8089/devices/ANY/channels/${n}/stream.mpg?format=ts&token=abc\n`).join("\n"));
   }
-  if (p.startsWith("/tmsimg/") && u.searchParams.get("w") !== "360") { res.writeHead(400); return res.end(); }
-  if (/^\/(tmc\/|tmsimg\/|dvr\/files\/\d+\/thumb)/.test(p)) { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(png); }
+  const fm = /^\/dvr\/files\/(\d+)$/.exec(p);
+  if (fm && files[fm[1]]) return json(files[fm[1]]);
+  if (/^\/(tmc\/|dvr\/files\/\d+\/thumb)/.test(p)) { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(png); }
   if (p === "/dvr/files/1001/info.json") return json({ secret: true });
   res.writeHead(404); res.end("not found");
 }).listen(port, () => console.log("mock DVR on", port));
