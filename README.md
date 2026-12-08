@@ -12,7 +12,7 @@ A web page for your [Channels DVR](https://getchannels.com): what's on now, the 
 the stream in a player on your computer (VLC, IINA, mpv) instead of a browser player. The player gets the DVR's
 original stream, so the DVR doesn't transcode anything, and video never passes through this app.
 
-![On Now: what each channel is airing, with the DVR's own filters above](docs/images/on-now.png)
+![On Now: what each channel is airing, with the DVR's own filters above](docs/images/on-now.jpg)
 
 | | | |
 |---|---|---|
