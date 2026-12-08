@@ -32,7 +32,8 @@
   .spacer { flex: 1; }
   .player { display: flex; align-items: center; gap: 8px; color: var(--dim); white-space: nowrap; }
   .player select { background: var(--base); border: 1px solid var(--rule); border-radius: 9px; padding: 6px 8px; color: var(--text); }
-  .dvr { color: var(--dim); white-space: nowrap; font-size: 13px; }
+  .iconbtn { width: 34px; height: 34px; flex: none; border-radius: 9px; border: 1px solid var(--rule); background: var(--base); color: var(--text); font-weight: 700; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .iconbtn:hover, .iconbtn[aria-pressed=true] { border-color: var(--text); }
   .linkbtn { background: none; border: 0; color: var(--focus); cursor: pointer; padding: 0; }
 
   main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -107,6 +108,31 @@
   .btn.quiet { background: none; color: var(--text); border: 1px solid var(--rule); font-weight: 600; }
   .x { background: none; border: 0; color: var(--dim); font-size: 22px; cursor: pointer; line-height: 1; padding: 4px 8px; }
 
+  /* settings panel */
+  .sets { overflow: auto; padding: 4px 18px 24px; }
+  .sets section { padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .sets h3 { margin: 0 0 4px; font-size: 15px; }
+  .sets p { margin: 0 0 10px; color: var(--dim); font-size: 13px; max-width: 60ch; }
+  .opts { display: flex; flex-direction: column; gap: 6px; }
+  .opts label { display: flex; gap: 10px; align-items: baseline; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+  .opts label:hover { background: var(--raised); }
+  .opts input { accent-color: var(--air); }
+  .opts small { color: var(--dim); }
+  /* help */
+  .help { flex: 1; overflow: auto; }
+  .help article { max-width: 760px; margin: 0 auto; padding: 22px 20px 60px; }
+  .help h2 { font-family: var(--round); font-size: 26px; margin: 0 0 6px; }
+  .help h3 { font-family: var(--round); font-size: 18px; margin: 30px 0 6px; padding-top: 14px; border-top: 1px solid var(--rule); }
+  .help h4 { margin: 14px 0 4px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+  .help h4 .you { font-size: 11px; font-weight: 700; background: var(--air); color: #fff; border-radius: 8px; padding: 1px 7px; }
+  .help p, .help li { color: #cdd4e0; max-width: 70ch; }
+  .help ol, .help ul { padding-left: 20px; margin: 4px 0; }
+  .help li { margin: 3px 0; }
+  .help b { color: #fff; }
+  .help code { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0 4px; font-size: 13px; }
+  .help nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
+  .help nav a { color: var(--focus); text-decoration: none; border: 1px solid var(--rule); border-radius: 14px; padding: 3px 10px; font-size: 13px; }
+  .help .back { margin-bottom: 14px; }
   .setup { margin: 60px auto; width: min(480px, 92vw); }
   .setup h2 { font-family: var(--round); font-size: 24px; margin: 0 0 6px; }
   .setup p { color: var(--dim); margin: 0 0 18px; }
@@ -134,7 +160,7 @@
   @media (max-width: 760px) {
     header { flex-wrap: wrap; height: auto; padding: 10px 12px; gap: 8px; }
     .search { order: 5; flex-basis: 100%; max-width: none; }
-    .dvr, .spacer { display: none; }
+    .spacer { display: none; }
     .ep { grid-template-columns: 96px 1fr; } .ep .acts { grid-column: 1 / -1; flex-direction: row; }
   }
   @media (prefers-reduced-motion: reduce) { .drawer, #toast { transition: none; } .copied::after { animation: none; } }
@@ -152,7 +178,8 @@
   <label class="player">Play in
     <select id="player"></select>
   </label>
-  <div class="dvr" id="dvrLabel"></div>
+  <button class="iconbtn" id="helpBtn" title="Help: setting up players" aria-label="Help">?</button>
+  <button class="iconbtn" id="setBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.3 7.3 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
 </header>
 <main id="main"></main>
 <div class="scrim" id="scrim"></div>
@@ -278,7 +305,10 @@ async function play(kind, key, title, opts = {}) {
   qs.set("as", "url");
   try { r = await api(`${base}?${qs}`); } catch (e) { return toast(e.message); }
   if (how === "iina") {   // IINA hands mpv_ options to mpv: start where it should
-    go("iina://weblink?url=" + encodeURIComponent(r.url) + (r.start > 0 ? `&mpv_start=${r.start}` : ""));
+    // IINA's link takes full_screen, and hands mpv_ options to mpv: where to start, how big a window
+    const win = store.get("iinaWin", "");
+    go("iina://weblink?url=" + encodeURIComponent(r.url) + (r.start > 0 ? `&mpv_start=${r.start}` : "") +
+      (win === "full" ? "&full_screen=1" : win ? `&mpv_autofit=${encodeURIComponent(win)}` : ""));
     toast(`Opening ${title} in IINA`);
   } else if (how === "vlcapp") {
     // VLC's own links on phones and tablets: its x-callback on iOS, an intent naming VLC on Android
@@ -310,19 +340,13 @@ function showCopy(url) {
 $("#copyClose").onclick = () => $("#copybox").classList.remove("show");
 $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.currentTarget.classList.remove("show"); });
 
+// The first time each way to play is chosen: what it does, a pointer to its setup in Help
 const TIPS = {
-  playlist: {
-    mac: "Play saves a small <b>.m3u</b> playlist file for your player to open. A Mac opens those in the Music app until you change it, once: in Finder, select any .m3u file, choose Get Info → Open with → <b>VLC</b> (or IINA) → Change All. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads.",
-    windows: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: right-click any .m3u file → Open with → Choose another app → <b>VLC</b> (or mpv) → Always. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>.",
-    linux: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: in your file manager, right-click any .m3u file → Properties → Open With → <b>VLC</b> (or mpv, Celluloid) → Set as default. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>.",
-  },
-  xspf: {
-    mac: "Play saves a small <b>VLC playlist</b> (.xspf), which opens in VLC with no setup once VLC is installed. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads. For recordings to resume (and to drag through them), set VLC once: Preferences → Show All → Input / Codecs → Demuxers → Demux module → <b>FFmpeg demuxer</b>. Without it, VLC can't tell a recording's length over the network and plays from the start.",
-    windows: "Play saves a small <b>VLC playlist</b> (.xspf), which opens in VLC once it's installed. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. For recordings to resume (and to drag through them), set VLC once: Preferences → Show All → Input / Codecs → Demuxers → Demux module → <b>FFmpeg demuxer</b>. Without it, VLC can't tell a recording's length over the network and plays from the start.",
-    linux: "Play saves a small <b>VLC playlist</b> (.xspf), which opens in VLC once it's installed. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>. For recordings to resume (and to drag through them), set VLC once: Preferences → Show All → Input / Codecs → Demuxers → Demux module → <b>FFmpeg demuxer</b>. Without it, VLC can't tell a recording's length over the network and plays from the start.",
-  },
-  iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed. The browser asks once whether to open it." },
-  vlcapp: { ios: "Play opens the stream in the <b>VLC</b> app, which needs to be installed.", android: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
+  playlist: { mac: "Play saves a small <b>.m3u</b> playlist for your player. A Mac opens those in the Music app until you choose VLC or IINA for them, once.",
+    any: "Play saves a small <b>.m3u</b> playlist for your player. Choose which player opens .m3u files, once." },
+  xspf: { any: "Play saves a small <b>VLC playlist</b> that opens in VLC. For recordings to resume, VLC needs one setting changed." },
+  iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed. The window size is in Settings." },
+  vlcapp: { any: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
   copy: { any: "Play copies the stream's address, to paste into any player." },
 };
 function showTip() {
@@ -330,14 +354,16 @@ function showTip() {
   let tip = $("#tip");
   if (store.get("tipDone", "") === how + OS) { if (tip) tip.remove(); return; }
   if (!tip) { tip = el("div", "tip"); tip.id = "tip"; $("#main").prepend(tip); }
-  tip.innerHTML = `<p>${text}</p>`;
+  tip.innerHTML = `<p>${text} <a href="#help-${how}" class="linkbtn">How to set it up</a></p>`;
+  tip.querySelector("a").onclick = e => { e.preventDefault(); openHelp(how); };
   const b = el("button", "linkbtn", "Got it"); b.onclick = () => { store.set("tipDone", how + OS); tip.remove(); };
   tip.appendChild(b);
 }
 
 // ---------------------------------------------------------------- the guide
 const HALF = 30 * 60000;
-function pxPerMin(view) { return Math.max(4, (view.clientWidth - parseFloat(getComputedStyle(document.body).getPropertyValue("--chan-w"))) / 180); } // three hours across
+// as many hours across as Settings says (three unless changed)
+function pxPerMin(view) { return Math.max(3, (view.clientWidth - parseFloat(getComputedStyle(document.body).getPropertyValue("--chan-w"))) / (60 * (Number(store.get("hours", "3")) || 3))); }
 function airingsFor(ch) { return (S.guide && S.guide.get(ch.number)) || []; }
 function matches(ch, q) {
   if (!q) return true;
@@ -536,18 +562,135 @@ async function renderSetup(main) {
     for (const f of found) { const b = el("button", "btn quiet", `${f.name || "Channels DVR"} at ${f.address}`); b.onclick = () => use(f.address); box.querySelector(".found").appendChild(b); }
   } catch { box.querySelector("p").textContent = "Enter your DVR's address:"; }
 }
-function showDvr() {
-  const l = $("#dvrLabel"); l.textContent = "";
-  if (!S.dvr) return;
-  l.appendChild(document.createTextNode(`DVR ${S.dvr} `));
-  const b = el("button", "linkbtn", "Change"); b.onclick = () => { S.dvr = null; S.lineup = S.guide = S.recs = null; render(); }; l.appendChild(b);
+function showDvr() { /* the DVR's address is in Settings */ }
+
+// ---------------------------------------------------------------- settings (saved in this browser)
+function radios(name, choices, current, onPick) {
+  const box = el("div", "opts");
+  for (const [value, label, note] of choices) {
+    const l = el("label"), r = el("input"); r.type = "radio"; r.name = name; r.value = value; r.checked = value === current;
+    r.onchange = () => onPick(value);
+    l.append(r, el("span", null, label)); if (note) l.appendChild(el("small", null, note));
+    box.appendChild(l);
+  }
+  return box;
 }
+function section(title, text) { const sec = el("section"); sec.appendChild(el("h3", null, title)); if (text) sec.appendChild(el("p", null, text)); return sec; }
+function openSettings() {
+  const d = $("#drawer"); d.textContent = "";
+  const h = el("header"), x = el("button", "x", "×"); x.setAttribute("aria-label", "Close"); x.onclick = closeShow;
+  h.append(el("h2", null, "Settings"), x); d.appendChild(h);
+  const body = el("div", "sets");
+
+  const playSec = section("Play in", "How Play hands a stream to a player on this device. Saved in this browser.");
+  playSec.appendChild(radios("player", PLAYERS, playerSel.value, v => { playerSel.value = v; store.set("player", v); showTip(); }));
+  const hb = el("button", "linkbtn", "How to set up each player"); hb.onclick = () => { closeShow(); openHelp(playerSel.value); };
+  playSec.appendChild(hb); body.appendChild(playSec);
+
+  if (OS === "mac") {
+    const iinaSec = section("IINA window", "How big IINA opens a stream. A standard-definition channel opens small at its own size. Applies to streams started here.");
+    iinaSec.appendChild(radios("iinaWin", [["", "IINA's own setting"], ["70%", "About 70% of the screen"], ["90%", "About 90% of the screen"], ["full", "Full screen"]],
+      store.get("iinaWin", ""), v => store.set("iinaWin", v)));
+    body.appendChild(iinaSec);
+  }
+
+  const gSec = section("Guide", "How many hours fit across the screen.");
+  gSec.appendChild(radios("hours", [["2", "2 hours"], ["3", "3 hours"], ["4", "4 hours"], ["6", "6 hours"]], store.get("hours", "3"),
+    v => { store.set("hours", v); S.guideScroll = 0; if (S.tab === "live" && S.lineup) render(); }));
+  body.appendChild(gSec);
+
+  const dSec = section("Channels DVR", S.dvr ? `This page uses the DVR at ${S.dvr}.` : "No DVR is set up yet.");
+  const cb = el("button", "btn quiet", "Change DVR"); cb.onclick = () => { closeShow(); S.dvr = null; S.lineup = S.guide = S.recs = null; S.tab = "live"; render(); };
+  dSec.appendChild(cb); body.appendChild(dSec);
+
+  const tSec = section("Setup tips", "The short tip shown the first time you choose each way to play.");
+  const tb = el("button", "btn quiet", "Show tips again"); tb.onclick = () => { store.set("tipDone", ""); showTip(); toast("Tips will show again"); };
+  tSec.appendChild(tb); body.appendChild(tSec);
+
+  d.appendChild(body);
+  d.classList.add("open"); d.setAttribute("aria-hidden", "false"); $("#scrim").classList.add("show"); x.focus();
+}
+$("#setBtn").onclick = openSettings;
+
+// ---------------------------------------------------------------- help: setting up players
+const OS_NAME = { mac: "Mac", windows: "Windows", linux: "Linux", ios: "iPhone and iPad", android: "Android" };
+// Each way to play, and its steps on each platform it's offered on
+const HELP = [
+  { id: "playlist", title: "Generic playlist (.m3u)", intro: "Play saves a small playlist file with the stream's address, and your computer opens it in whichever app handles .m3u files: VLC, IINA, mpv, Celluloid… First make that your player, then let the browser open the files it saves.",
+    steps: {
+      mac: ["~A Mac opens .m3u files in the <b>Music</b> app until you change it:", "In Finder, select any .m3u file (one Play saved is in Downloads) and choose <b>File → Get Info</b>.", "Under <b>Open with</b>, choose <b>VLC</b> or <b>IINA</b>, then <b>Change All…</b>"],
+      windows: ["Right-click any .m3u file (one Play saved is in Downloads) → <b>Open with → Choose another app</b>.", "Pick <b>VLC</b> (or mpv), tick <b>Always use this app</b>, and choose OK."],
+      linux: ["In your file manager, right-click any .m3u file → <b>Properties → Open With</b>.", "Pick <b>VLC</b>, mpv or Celluloid and choose <b>Set as default</b>."] } },
+  { id: "xspf", title: "VLC playlist (.xspf)", intro: "Play saves a small playlist in VLC's own format, which opens in VLC with no file setup: VLC claims these files when it's installed, and nothing else does.",
+    steps: {
+      all: ["Install <b>VLC</b> from videolan.org (on Linux, from your distribution).", "Let the browser open the files it saves (see <a href='#help-browsers'>Browsers</a>).",
+        "For recordings: in VLC open <b>Preferences</b> (on a Mac, VLC → Settings), choose <b>Show All</b> at the bottom, then <b>Input / Codecs → Demuxers</b>, and set <b>Demux module</b> to <b>FFmpeg demuxer</b>. Save, and restart VLC.",
+        "Without that setting, VLC can't tell how long a recording is when it plays it over the network, so <b>Resume</b> and virtual channels start from the beginning and you can't drag through a recording. Live TV doesn't need it."] } },
+  { id: "iina", title: "IINA", intro: "Play opens the stream straight in IINA, with no file saved. Resume and virtual channels start at the right point.",
+    steps: { mac: ["Install <b>IINA</b> from iina.io.", "The first time, the browser asks whether to open IINA; allow it (and tick <b>Always allow</b> if offered).",
+      "A standard-definition channel opens in a small window, at its own size. To open every stream bigger, choose a size under <b>IINA window</b> in Settings, or change how IINA sizes its window in IINA's own settings."] } },
+  { id: "vlcapp", title: "VLC app", intro: "On a phone or tablet, Play opens the stream in the VLC app.",
+    steps: { ios: ["Install <b>VLC for Mobile</b> from the App Store.", "The first time, Safari asks whether to open VLC; allow it.", "VLC's link has no way to say where to start, so recordings and virtual channels start from the beginning."],
+      android: ["Install <b>VLC for Android</b> from Google Play.", "Play opens it directly. VLC's link has no way to say where to start, so recordings and virtual channels start from the beginning."] } },
+  { id: "copy", title: "Copy stream address", intro: "Play copies the stream's address; paste it into any player. It's the DVR's original stream.",
+    steps: { all: ["<b>VLC</b>: Media → Open Network Stream (on a Mac, File → Open Network), paste, Play.", "<b>IINA</b>: File → Open URL, paste.", "<b>mpv</b>: <code>mpv '&lt;address&gt;'</code>",
+      "Copying needs the click itself: the program or button you clicked flashes <b>Copied</b>. If a browser refuses, the address appears in a box to copy by hand."] } },
+];
+const BROWSERS = ["<b>Chrome</b> and <b>Edge</b>: after the first download, open its menu (the arrow or ⋯ beside it, or the Downloads list) and choose <b>Always open files of this type</b>. Then each playlist opens as it arrives.",
+  "<b>Firefox</b>: when it asks what to do with the file, choose your player and tick <b>Do this automatically for files like this</b>. Or set it under Settings → General → Applications.",
+  "<b>Safari</b> always leaves downloaded files in Downloads; open them from there, or use IINA (no file) or Chrome."];
+// Steps as a numbered list; an item starting with ~ is a note before them
+function stepsList(items) {
+  const frag = document.createDocumentFragment(), ol = el("ol");
+  for (const t of items) {
+    if (t.startsWith("~")) { const p = el("p"); p.innerHTML = t.slice(1); frag.appendChild(p); continue; }
+    const li = el("li"); li.innerHTML = t; ol.appendChild(li);
+  }
+  frag.appendChild(ol); return frag;
+}
+function openHelp(focus) {
+  S.prevTab = S.tab === "help" ? S.prevTab : S.tab; S.tab = "help"; S.helpFocus = focus || null; render();
+}
+function renderHelp(main) {
+  const wrap = el("div", "help"), art = el("article");
+  const back = el("button", "btn quiet back", "← Back"); back.onclick = () => { S.tab = S.prevTab || "live"; S.prevTab = null; (S.tab === "live" ? S.lineup : S.recs) ? render() : load(); };
+  art.appendChild(back);
+  art.appendChild(el("h2", null, "Setting up players"));
+  const lead = el("p"); lead.innerHTML = `Play hands the DVR's original stream to a player on this device, so the DVR never transcodes for a browser. The player connects to the DVR itself, so the DVR has to be reachable from here. This device looks like <b>${OS_NAME[OS]}</b>: its steps come first and are marked.`;
+  art.appendChild(lead);
+  const offered = new Set(PLAYERS.map(([v]) => v)), nav = el("nav");
+  for (const h of HELP) { const a = el("a", null, h.title + (offered.has(h.id) ? "" : ` (${Object.keys(h.steps).filter(k => k !== "all").map(k => OS_NAME[k]).join(", ") || "all"})`)); a.href = "#help-" + h.id;
+    a.onclick = e => { e.preventDefault(); art.querySelector("#help-" + h.id).scrollIntoView({ behavior: "smooth" }); }; nav.appendChild(a); }
+  const bn = el("a", null, "Browsers"); bn.href = "#help-browsers"; bn.onclick = e => { e.preventDefault(); art.querySelector("#help-browsers").scrollIntoView({ behavior: "smooth" }); }; nav.appendChild(bn);
+  art.appendChild(nav);
+  for (const h of HELP) {
+    const h3 = el("h3", null, h.title); h3.id = "help-" + h.id; art.appendChild(h3);
+    art.appendChild(el("p", null, h.intro));
+    const order = Object.keys(h.steps).sort((a, b) => (b === OS) - (a === OS));
+    for (const k of order) {
+      if (k !== "all") { const h4 = el("h4", null, OS_NAME[k]); if (k === OS) h4.appendChild(el("span", "you", "This device")); art.appendChild(h4); }
+      art.appendChild(stepsList(h.steps[k]));
+    }
+  }
+  const bh = el("h3", null, "Browsers"); bh.id = "help-browsers"; art.appendChild(bh);
+  art.appendChild(el("p", null, "Playlist files are downloads, so the browser has to hand them to your player instead of keeping them. (Chrome would try to play a playlist in the tab if it were shown there; the page always saves it.)"));
+  art.appendChild(stepsList(BROWSERS));
+  wrap.appendChild(art); main.appendChild(wrap);
+  // links inside steps (to Browsers)
+  art.querySelectorAll("li a[href^='#help-']").forEach(a => a.onclick = e => { e.preventDefault(); art.querySelector(a.getAttribute("href")).scrollIntoView({ behavior: "smooth" }); });
+  const target = S.helpFocus && art.querySelector("#help-" + S.helpFocus);
+  if (target) requestAnimationFrame(() => target.scrollIntoView());
+}
+$("#helpBtn").onclick = () => { if (S.tab !== "help") return openHelp(); S.tab = S.prevTab || "live"; (S.tab === "live" ? S.lineup : S.recs) ? render() : load(); };
 
 // ---------------------------------------------------------------- loading and drawing
 function render() {
   $("#tabLive").setAttribute("aria-selected", S.tab === "live"); $("#tabRec").setAttribute("aria-selected", S.tab === "rec");
+  $("#helpBtn").setAttribute("aria-pressed", S.tab === "help");
+  $("#q").style.visibility = S.tab === "help" ? "hidden" : "";   // nothing to search on the help page
   $("#q").placeholder = S.tab === "live" ? "Search channels and programs" : "Search recordings";
-  const main = $("#main"), tip = $("#tip"); main.textContent = ""; if (tip) main.appendChild(tip);
+  const main = $("#main"), tip = $("#tip"); main.textContent = ""; if (tip && S.tab !== "help") main.appendChild(tip);
+  if (S.tab === "help") return renderHelp(main);
   if (!S.dvr) return renderSetup(main);
   if (S.error) { const m = el("div", "msg err", S.error + " "); const b = el("button", "linkbtn", "Try again"); b.onclick = load; m.appendChild(b); main.appendChild(m); return; }
   if (S.tab === "live") { if (!S.lineup) return main.appendChild(el("div", "msg", "Reading the guide…")); renderGuide(main); }
@@ -576,8 +719,8 @@ async function load() {
   try { await (S.tab === "live" ? loadLive() : loadRecs()); } catch (e) { S.error = e.message; }
   render();
 }
-$("#tabLive").onclick = () => { if (S.tab === "live") return; S.tab = "live"; $("#q").value = S.query = ""; S.lineup ? render() : load(); };
-$("#tabRec").onclick = () => { if (S.tab === "rec") return; S.tab = "rec"; $("#q").value = S.query = ""; S.recs ? render() : load(); };
+$("#tabLive").onclick = () => { if (S.tab === "live") return; if (S.tab === "help" && S.lineup) { S.tab = "live"; return render(); } S.tab = "live"; $("#q").value = S.query = ""; S.lineup ? render() : load(); };
+$("#tabRec").onclick = () => { if (S.tab === "rec") return; if (S.tab === "help" && S.recs) { S.tab = "rec"; return render(); } S.tab = "rec"; $("#q").value = S.query = ""; S.recs ? render() : load(); };
 let qt; $("#q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { S.query = e.target.value.trim(); render(); }, 150); });
 let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (S.tab === "live" && S.lineup) render(); }, 200); });
 // the red line moves every minute; the guide is read again every ten
