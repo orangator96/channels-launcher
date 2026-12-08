@@ -26,6 +26,8 @@ const channels = [
   ["6002", "CNN", ""], ["6010", "ESPN", ""], ["6011", "ESPN2", ""], ["6020", "HGTV", ""], ["6030", "Food Network", ""],
   ["6040", "History", ""], ["6050", "TNT", ""], ["6060", "Bravo", ""], ["6070", "Nickelodeon", ""], ["9001", "Pluto TV Movies", ""],
 ];
+// LOTS=1: a lineup the size of a big real one (about 500 channels), for timing the page
+if (process.env.LOTS === "1") for (let k = 0; k < 485; k++) channels.push([String(10000 + k), `Channel ${k}`, ""]);
 const shows = ["Evening News", "Jeopardy!", "The Great British Baking Show", "Monday Night Football", "Antiques Roadshow",
   "Anderson Cooper 360", "SportsCenter", "College Basketball", "House Hunters", "Chopped", "Pawn Stars", "NBA Basketball",
   "Below Deck", "SpongeBob SquarePants", "The Fugitive"];
@@ -37,8 +39,8 @@ const KIND = { "Evening News": [["Show"], ["News"]], "Anderson Cooper 360": [["S
 function airings(i) {
   const out = []; let t = hour - 3600 + (i % 3) * 900;
   for (let k = 0; t < hour + 8 * 3600; k++) {
-    const d = (k === 0 ? lengths[i] : lengths[(i + k) % lengths.length]) * 60;
-    const title = k === 0 ? shows[i] : shows[(i + k) % shows.length], [Categories, Genres] = KIND[title] || [["Episode", "Series"], ["Reality"]];
+    const d = lengths[(i + k) % lengths.length] * 60;
+    const title = shows[(i + k) % shows.length], [Categories, Genres] = KIND[title] || [["Episode", "Series"], ["Reality"]];
     const movie = Categories[0] === "Movie", sport = /event/.test(Categories[0]);
     out.push({ Time: t, Duration: d, Title: title, EpisodeTitle: k % 2 || movie || sport ? "" : `Episode ${100 + k}`, Categories, Genres,
       Tags: i % 4 ? ["HD 1080i", "CC"] : ["CC"], Summary: `${title} on channel ${i}.`,
@@ -77,6 +79,7 @@ guide.push({ Channel: { Number: "1.1", Name: "MASH", ChannelID: "virtual-2", Dev
 const files = { 1050: { ID: "1050", Duration: 1800, Commercials: [60, 120, 240, 300, 1200, 1260] } };
 const recs = [];
 const recShows = [["The Great British Baking Show", 4], ["Jeopardy!", 6], ["Antiques Roadshow", 3], ["The Fugitive", 1], ["Chopped", 2], ["Below Deck", 5]];
+if (process.env.LOTS === "1") for (let k = 0; k < 150; k++) recShows.push([`Show number ${k}`, 1 + (k % 6)]);
 let id = 1000;
 for (const [title, n] of recShows) for (let e = 0; e < n; e++) {
   id++;

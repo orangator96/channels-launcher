@@ -125,7 +125,8 @@ npm test
 ```
 
 runs unit checks and the app against a pretend DVR (`tests/mock_dvr.js`). To look at the page without a DVR:
-`node tests/mock_dvr.js 18089` and `node server.js localhost:18089`.
+`node tests/mock_dvr.js 18089` and `node server.js localhost:18089`. With `DEMO=1` the pretend DVR draws logos and
+artwork; with `LOTS=1` it has about 500 channels, for checking the page stays quick with a big lineup.
 
 They cover parsing the DVR's replies, the playlist and link formats, the start point on virtual channels, the
 logo allow-list and stream links, all against a pretend DVR. They don't drive real players: VLC and IINA were
