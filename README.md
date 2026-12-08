@@ -35,7 +35,13 @@ own.
 | VLC app | iPhone, iPad, Android | Opens the stream in the VLC app | Install VLC |
 | Copy stream address | all | Copies the address in one click, to paste into any player | None |
 
-The page shows the setup steps the first time you choose each one.
+The page shows a short tip the first time you choose each one, and **Help** (the ? button) has the setup for the
+device you're on: the steps for each way to play, with commands to paste where a setting can be scripted (making VLC
+or IINA the app for `.m3u` files on a Mac, VLC for playlists on Linux, and VLC's demuxer setting below). Settings
+has the same Play in choice, IINA full screen, how many hours the guide shows, and the DVR.
+
+Stream links (`.strmlnk` imports, which point at a streaming service) show with their service's badge, and Play
+opens the service's page, as the Channels apps do.
 
 The channel list, logos and stream addresses come from the DVR's own channel playlist (`/devices/ANY/channels.m3u`):
 the channels it offers for playback, with a sign-in token in the address when your DVR uses one. Recordings play
