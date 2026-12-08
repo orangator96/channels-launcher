@@ -30,21 +30,47 @@ const shows = ["Evening News", "Jeopardy!", "The Great British Baking Show", "Mo
   "Anderson Cooper 360", "SportsCenter", "College Basketball", "House Hunters", "Chopped", "Pawn Stars", "NBA Basketball",
   "Below Deck", "SpongeBob SquarePants", "The Fugitive"];
 const lengths = [30, 30, 60, 180, 60, 60, 60, 120, 30, 60, 30, 150, 60, 30, 120];
+// what each show is, as the guide says (for the filters and smart collections)
+const KIND = { "Evening News": [["Show"], ["News"]], "Anderson Cooper 360": [["Series"], ["News"]], "Monday Night Football": [["Sports event"], ["Football"]],
+  "SportsCenter": [["Sports non-event"], ["Sports talk"]], "College Basketball": [["Sports event"], ["Basketball"]], "NBA Basketball": [["Sports event"], ["Basketball"]],
+  "The Fugitive": [["Movie"], ["Thriller"]] };
 function airings(i) {
   const out = []; let t = hour - 3600 + (i % 3) * 900;
   for (let k = 0; t < hour + 8 * 3600; k++) {
     const d = (k === 0 ? lengths[i] : lengths[(i + k) % lengths.length]) * 60;
-    out.push({ Time: t, Duration: d, Title: k === 0 ? shows[i] : shows[(i + k) % shows.length], EpisodeTitle: k % 2 ? "" : `Episode ${100 + k}` });
+    const title = k === 0 ? shows[i] : shows[(i + k) % shows.length], [Categories, Genres] = KIND[title] || [["Episode", "Series"], ["Reality"]];
+    const movie = Categories[0] === "Movie", sport = /event/.test(Categories[0]);
+    out.push({ Time: t, Duration: d, Title: title, EpisodeTitle: k % 2 || movie || sport ? "" : `Episode ${100 + k}`, Categories, Genres,
+      Tags: i % 4 ? ["HD 1080i", "CC"] : ["CC"], Summary: `${title} on channel ${i}.`,
+      ...(movie || sport || k % 2 ? {} : { SeasonNumber: 3, EpisodeNumber: 100 + k }),
+      ...(DEMO ? { Image: `http://localhost:${port}/demo/art/${encodeURIComponent(title)}.svg` } : {}) });
     t += d;
   }
   return out;
 }
+// DEMO=1 (for the README's screenshots): every channel gets a drawn logo and every show drawn artwork
+const DEMO = process.env.DEMO === "1";
+const PALETTE = [["#e2574c", "#8a2a3b"], ["#3d7be0", "#1d3a7a"], ["#2fa37a", "#16533f"], ["#e0a63d", "#7a4b16"], ["#8a5be0", "#3b2378"], ["#e05ba6", "#6e1f4c"], ["#3db7c8", "#165560"]];
+const esc = t => String(t).replace(/[<&>"]/g, c => ({ "<": "&lt;", "&": "&amp;", ">": "&gt;", '"': "&quot;" })[c]);
+function artSvg(title, i) {
+  const [a, b] = PALETTE[i % PALETTE.length], words = String(title).split(" "), lines = [];
+  for (const w of words) { const l = lines[lines.length - 1]; if (l && (l + " " + w).length <= 14) lines[lines.length - 1] = l + " " + w; else lines.push(w); }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>` +
+    `<rect width="400" height="300" fill="url(#g)"/><circle cx="330" cy="60" r="110" fill="#fff" opacity=".08"/><circle cx="60" cy="280" r="90" fill="#000" opacity=".12"/>` +
+    lines.slice(0, 3).map((l, k) => `<text x="28" y="${206 - (lines.slice(0, 3).length - 1 - k) * 40}" font-family="Helvetica, Arial, sans-serif" font-weight="800" font-size="36" fill="#fff">${esc(l)}</text>`).join("") + `</svg>`;
+}
+function logoSvg(name, i) {
+  const [a] = PALETTE[i % PALETTE.length], t = String(name).replace(/ (TV|Network)$/, "").slice(0, 10);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 90"><rect x="6" y="24" width="108" height="42" rx="10" fill="${a}"/>` +
+    `<text x="60" y="52" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="800" font-size="${t.length > 6 ? 15 : 20}" fill="#fff">${esc(t)}</text></svg>`;
+}
 // logos as a real export has them: on this DVR, on another server, or none
-const logo = (n, i) => i % 3 === 0 ? `http://localhost:${port}/tmc/logos/${n}.png` : i % 3 === 1 ? `http://127.0.0.1:${port}/tmc/other/${n}.png` : "";
-const lineup = channels.map(([n, name], i) => ({ GuideNumber: n, GuideName: name, Logo: logo(n, i) }));
+const logo = (n, i) => DEMO ? `http://localhost:${port}/demo/logo/${i}.svg` : i % 3 === 0 ? `http://localhost:${port}/tmc/logos/${n}.png` : i % 3 === 1 ? `http://127.0.0.1:${port}/tmc/other/${n}.png` : "";
+const lineup = channels.map(([n, name], i) => ({ GuideNumber: n, GuideName: name, Logo: logo(n, i), ...(["2.1", "7.1", "6010"].includes(n) ? { Favorite: 1 } : {}), ...(i % 4 ? { HD: 1 } : {}) }));
 lineup.push({ GuideNumber: "1.1", GuideName: "MASH", ID: "virtual-2" });
 lineup.push({ GuideNumber: "99", GuideName: "Hidden one", Hidden: 1 });
-const guide = channels.map(([n, name], i) => ({ Channel: { Number: n, Name: name, Image: logo(n, i), ChannelID: `c${i}`, DeviceID: "TVE" }, Airings: airings(i) }));
+// a channel's ChannelID in the guide is its ID, or its number when it has none (as collections name it)
+const guide = channels.map(([n, name], i) => ({ Channel: { Number: n, Name: name, Image: logo(n, i), ChannelID: n, DeviceID: i < 5 ? "HDHR" : "TVE" }, Airings: airings(i) }));
 // a virtual channel: recording 1050 airing since 10 minutes ago, its commercials cut out (2 min of them in the first 5)
 guide.push({ Channel: { Number: "1.1", Name: "MASH", ChannelID: "virtual-2", DeviceID: "VIRTUAL", Image: "" },
   Airings: [{ Time: Math.floor(now / 1000) - 600, Duration: 1500, Title: "M*A*S*H", EpisodeTitle: "Payday", Source: "virtual/file/1050" }] });
@@ -58,6 +84,7 @@ for (const [title, n] of recShows) for (let e = 0; e < n; e++) {
     playback_time: e === 0 ? 900 : 0, watched: e === 2, created_at: (now - (id % 40) * 86400000 / 3), thumbnail_url: `http://localhost:${port}/dvr/files/${id}/thumb.jpg` });
 }
 recs.push({ id: "1999", title: "Deleted thing", deleted: true });
+if (DEMO) recs.forEach((r, k) => { if (r.title && !r.deleted) { r.image_url = `http://localhost:${port}/demo/art/${encodeURIComponent(r.title)}.svg`; r.thumbnail_url = `http://localhost:${port}/demo/art/${encodeURIComponent(r.title)}.svg?ep=${k}`; } });
 // a season of a series, and a stream link: an imported .strmlnk that points at a streaming service's web page
 recs.push({ id: "1201", show_id: "s77", title: "Slow Horses", season_number: 2, episode_number: 3, episode_title: "From Upshott with Love", duration: 3000, playback_time: 0, watched: false, created_at: now - 3600000, path: "/shares/DVR/TV/Slow Horses/Slow Horses S02E03.mpg" });
 recs.push({ id: "1202", show_id: "s88", title: "Stick", season_number: 2, episode_number: 6, episode_title: "Jung and the Restless", tags: ["Apple TV+"], playback_time: 0, watched: false, created_at: now - 7200000, path: "/shares/DVR/Imports/TV/slm/Stick (2025)/Season 02/S02E06.strmlnk" });
@@ -73,7 +100,21 @@ http.createServer((req, res) => {
   if (p === "/devices") return json([{ DeviceID: "TVE", FriendlyName: "TVE" }]);
   if (p === "/devices/ANY/channels") return json(lineup);
   if (p === "/devices/ANY/guide") return json(guide);
-  if (p === "/api/v1/all") return json(recs);
+  // the apps' Live TV settings: Favorites and All Channels on, HD off; two of three collections shown, in this order
+  if (p === "/dvr/clients/settings/global") return json({ "general.showfavoritesfilter": "true", "general.showallchannelsfilter": "true",
+    "general.showhdchannelsfilter": "false", "general.showrecentsfilter": "true", "serverside.channelcollections": "3,1,9" });
+  if (p === "/dvr/collections/channels") return json([
+    { slug: "1", name: "Sports", items: [], categories: ["Sports"] },
+    { slug: "2", name: "Not shown", items: ["2.1"] },
+    { slug: "3", name: "News & Weather", items: ["13.1", "6002"], genres: ["News"], excluded_sources: ["HDHR"] },
+  ]);
+  if (p === "/api/v1/all") return json(DEMO ? recs.map(r => r.title && !r.deleted && !r.image_url ? { ...r, image_url: `http://localhost:${port}/demo/art/${encodeURIComponent(r.title)}.svg` } : r) : recs);
+  if (DEMO && p.startsWith("/demo/")) {
+    const m = /^\/demo\/(logo|art)\/(.+)\.svg$/.exec(p);
+    if (m) { res.writeHead(200, { "Content-Type": "image/svg+xml" });
+      const key = decodeURIComponent(m[2]), i = m[1] === "logo" ? Number(key) : [...key].reduce((h, c) => h + c.charCodeAt(0), 0);
+      return res.end(m[1] === "logo" ? logoSvg(channels[i] ? channels[i][1] : "TV", i) : artSvg(key, i)); }
+  }
   if (p === "/devices/ANY/channels.m3u") {   // the DVR's own address for itself, and a token as some DVRs add
     res.writeHead(200, { "Content-Type": "application/x-mpegurl" });
     return res.end("#EXTM3U\n\n" + channels.map(([n, name], i) => `#EXTINF:-1 channel-id="${n}" tvg-id="${n}" tvg-chno="${n}" tvg-logo="${logo(n, i)}" tvc-guide-stationid="${50000 + i}" tvg-name="${name.toUpperCase()}" group-title="${i < 5 ? "Favorites" : "HD"}",${name}\nhttp://192.0.2.10:8089/devices/ANY/channels/${n}/stream.mpg?format=ts&token=abc\n`).join("\n"));

@@ -6,7 +6,7 @@
 //   node server.js [DVR_ADDRESS] [--port 8190] [--host 127.0.0.1]
 // Node 20+, no packages.
 "use strict";
-const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), dgram = require("node:dgram");
+const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), dgram = require("node:dgram"), dns = require("node:dns").promises;
 const { normaliseDvr, why, request, parseDns, DvrNotSetUp } = require("./src/dvr_io.js");
 
 const env = k => (process.env[k] || "").trim();
@@ -33,19 +33,40 @@ function saveDvr(base) {
   dvr = base; exportCache = null;
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(CONFIG, JSON.stringify({ dvr: base }, null, 2)); } catch (e) { console.warn("Couldn't save the DVR address:", e.message); }
 }
-// Links go to the player on the viewer's computer, which reaches the DVR itself. A DVR known here as localhost (this
-// server runs on the DVR's machine) is, for that computer, the host it opened this page on.
+// The container this runs in, if any, and the name it gives the machine it runs on (only if that name works here).
+// As in Channels Lineup: with these, a container on a bridge network finds a DVR on its own machine, no host network.
+const container = fs.existsSync("/run/.containerenv") ? "podman" : fs.existsSync("/.dockerenv") ? "docker" : "";
+let hostAlias = "";
+(async () => {
+  for (const name of container ? ["host.containers.internal", "host.docker.internal"] : []) {
+    try { await dns.lookup(name); hostAlias = name; break; } catch { /* not here */ }
+  }
+})();
+function gateway() { // the default route's gateway: on a bridge network, the machine the container runs on
+  try {
+    for (const line of fs.readFileSync("/proc/net/route", "utf8").split("\n").slice(1)) {
+      const f = line.trim().split(/\s+/);
+      if (f[1] === "00000000" && f[2] && f[2] !== "00000000") { const h = f[2]; return [6, 4, 2, 0].map(i => parseInt(h.slice(i, i + 2), 16)).join("."); }
+    }
+  } catch { /* not Linux */ }
+  return null;
+}
+
+// Links go to the player on the viewer's computer, which reaches the DVR itself. A DVR known here only as this
+// machine (localhost, or from a container: the host's alias or the bridge network's gateway) is, for that computer,
+// the host it opened this page on.
 function dvrForViewer(req) {
-  const u = new URL(dvr);
-  if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|host\.docker\.internal)$/i.test(u.hostname)) {
+  const u = new URL(dvr), gw = container ? gateway() : null;
+  if (/^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|host\.docker\.internal|host\.containers\.internal)$/i.test(u.hostname) || (gw && u.hostname === gw)) {
     const host = (req.headers.host || "").replace(/:\d+$/, "");
     if (host) u.hostname = host.replace(/^\[|\]$/g, "").includes(":") ? `[${host.replace(/^\[|\]$/g, "")}]` : host;
   }
   return u.origin;
 }
 
-// mDNS (Bonjour): Channels DVR advertises _channels_dvr._tcp.local (as in Channels Lineup). Each answer, and
-// localhost, is checked by asking it for /devices.
+// mDNS (Bonjour): Channels DVR advertises _channels_dvr._tcp.local (as in Channels Lineup). Multicast doesn't leave
+// a container's bridge network, so the machine it runs on is tried too, and localhost. Each is checked by asking it
+// for /devices.
 function mdnsQuery(timeout = 1500) {
   return new Promise(resolve => {
     const found = new Map(); let sock;
@@ -70,8 +91,11 @@ function mdnsQuery(timeout = 1500) {
 }
 async function discover() {
   const cands = new Map();
-  for (const f of await mdnsQuery()) cands.set(f.address, f);
-  if (!cands.has("localhost:8089")) cands.set("localhost:8089", { address: "localhost:8089", name: "this machine" });
+  const add = (address, name) => { if (!cands.has(address)) cands.set(address, { address, name }); };
+  for (const f of await mdnsQuery()) add(f.address, f.name);
+  if (hostAlias) add(`${hostAlias}:8089`, "this server");
+  const gw = gateway(); if (gw && container) add(`${gw}:8089`, "this server");
+  add("localhost:8089", "this machine");
   const ok = await Promise.all([...cands.values()].map(async c => {
     try { const d = await (await request(normaliseDvr(c.address) + "/devices", { timeout: 2.5, accept: "application/json" })).json(); return Array.isArray(d) ? c : null; }
     catch { return null; }
@@ -82,6 +106,34 @@ async function discover() {
 // ---------------------------------------------------------------- channels and stream addresses
 // The DVR's own playlist export is the channel list: what it offers for playback, each with its name, logo, group
 // and exact stream.mpg address (with a sign-in token where the DVR uses one). Read again every few minutes.
+// The guide's filters, as the DVR's Live TV settings for its apps have them (Settings → Client Settings, and
+// Channel Collections): which built-in filters show (Favorites, All Channels, HD Channels; Recent isn't offered
+// here), and which collections, in order. A collection's channels are named by their ID, or their number when
+// they have none; each also lists the favorite and HD channels by that name.
+async function guideFilters() {
+  const [global, collections, channels] = await Promise.all([
+    dvrJson("/dvr/clients/settings/global", 15).catch(() => ({})),   // older DVRs: the apps' defaults
+    dvrJson("/dvr/collections/channels", 15).catch(() => []),
+    dvrJson("/devices/ANY/channels", 30).catch(() => []),
+  ]);
+  const g = global && typeof global === "object" && !Array.isArray(global) ? global : {};
+  const on = k => String(g[k] ?? "true") !== "false";
+  const bySlug = new Map((Array.isArray(collections) ? collections : []).filter(c => c && c.slug != null).map(c => [String(c.slug), c]));
+  const shown = String(g["serverside.channelcollections"] || "").split(",").map(x => x.trim()).filter(x => bySlug.has(x));
+  const list = (v) => Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+  const key = c => String(c.ID || c.GuideNumber || "");
+  const chans = Array.isArray(channels) ? channels.filter(c => c && !(c.Hidden === 1 || c.Hidden === true)) : [];
+  return {
+    guideBar: on("general.showguidefilters"),
+    builtins: { favorites: on("general.showfavoritesfilter"), all: on("general.showallchannelsfilter"), hd: on("general.showhdchannelsfilter") },
+    favorites: chans.filter(c => c.Favorite).map(key).filter(Boolean),
+    hd: chans.filter(c => c.HD).map(key).filter(Boolean),
+    collections: shown.map(slug => { const c = bySlug.get(slug);
+      return { slug, name: String(c.name || "").trim() || "Collection", items: list(c.items), genres: list(c.genres), categories: list(c.categories),
+        tags: list(c.tags), keywords: list(c.keywords), excluded_sources: list(c.excluded_sources) }; }),
+  };
+}
+
 // Recordings play from /dvr/files/<id>/stream.mpg.
 
 // The newer list doesn't say where a stream link (.strmlnk) goes; the older one carries each file's StreamLinks.
@@ -246,6 +298,11 @@ const server = http.createServer(async (req, res) => {
         guideLogos = new Set((Array.isArray(g) ? g : []).map(i => i && i.Channel && i.Channel.Image).filter(Boolean));
         return send(res, 200, g);
       } catch (e) { return send(res, 502, { error: e instanceof DvrNotSetUp ? e.message : `The DVR at ${dvr} didn't answer: ${why(e)}` }); }
+    }
+    if (p === "/api/filters" && m === "GET") {
+      if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
+      try { return send(res, 200, await guideFilters()); }
+      catch (e) { return send(res, 502, { error: e instanceof DvrNotSetUp ? e.message : `The DVR at ${dvr} didn't answer: ${why(e)}` }); }
     }
     if (p === "/logo" && m === "GET") return sendLogo(res, url.searchParams.get("u") || "");
     if (p === "/api/recordings" && m === "GET") { // the DVR's newer list first, then the older one

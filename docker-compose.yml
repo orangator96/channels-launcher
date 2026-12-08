@@ -9,7 +9,6 @@ services:
       - "8190:8190"
     # environment:                         # optional; the DVR can be chosen in the page instead
     #   DVR_ADDRESS: "<dvr-ip>:8089"       # your Channels DVR (IP or hostname, port 8089)
-    # network_mode: host                   # Linux only: lets the page find the DVR on its own (drop "ports:" then)
     volumes:
       - channels-launcher-data:/data       # the DVR address you chose (launcher_config.json)
 volumes:
