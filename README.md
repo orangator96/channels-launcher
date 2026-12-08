@@ -85,8 +85,7 @@ own.
 | Generic playlist (.m3u) | Mac, Windows, Linux | The browser saves a small `.m3u` file and your player (VLC, IINA, mpv, Celluloid…) opens it | Make your player the app for `.m3u` files (a Mac gives them to the Music app at first), and tell the browser to open them (Chrome: *Always open files of this type* on the first download; Firefox: *Do this automatically for files like this*). Safari always leaves them in Downloads |
 | VLC playlist (.xspf) | Mac, Windows, Linux | The browser saves a small `.xspf` file, VLC's own format, which opens in VLC | Install VLC, and tell the browser to open the files as above |
 | IINA | Mac | Opens the stream straight in IINA | Install IINA; the browser asks once whether to open it |
-| VLC app | Android | Opens the stream in the VLC app | Install VLC |
-| Copy stream address | all (iPhone and iPad: only this; use the Channels app there) | Copies the address in one click, to paste into any player | None |
+| Copy stream address | all (the only choice on phones and tablets, which have the Channels app) | Copies the address in one click, to paste into any player | None |
 
 The page shows a short tip the first time you choose each one, and **Help** (the ? button) has the setup for the
 device you're on: the steps for each way to play, with commands to paste where a setting can be scripted (making VLC
@@ -129,8 +128,8 @@ runs unit checks and the app against a pretend DVR (`tests/mock_dvr.js`). To loo
 `node tests/mock_dvr.js 18089` and `node server.js localhost:18089`.
 
 They cover parsing the DVR's replies, the playlist and link formats, the start point on virtual channels, the
-logo allow-list and stream links, all against a pretend DVR. They don't drive real players: VLC, IINA and the
-phone apps were checked by hand, and some of the setup commands in Help have only been run on Linux.
+logo allow-list and stream links, all against a pretend DVR. They don't drive real players: VLC and IINA were
+checked by hand, and some of the setup commands in Help have only been run on Linux.
 
 ## License
 

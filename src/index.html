@@ -347,8 +347,9 @@ const PLAYERS = {
   mac: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["iina", "IINA"], ["copy", "Copy stream address"]],
   windows: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
   linux: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
-  ios: [["copy", "Copy stream address"]],   // the Channels app plays the DVR on iPhone and iPad: nothing to set up here
-  android: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
+  // phones and tablets have the Channels app, which plays the DVR directly: nothing to set up here
+  ios: [["copy", "Copy stream address"]],
+  android: [["copy", "Copy stream address"]],
 }[OS];
 const playerSel = $("#player");
 for (const [v, label] of PLAYERS) playerSel.appendChild(new Option(label, v));
@@ -382,10 +383,6 @@ async function play(kind, key, title, opts = {}) {
     go("iina://weblink?url=" + encodeURIComponent(r.url) + (r.start > 0 ? `&mpv_start=${r.start}` : "") +
       (store.get("iinaWin", "") === "full" ? "&full_screen=1" : ""));
     toast(`Opening ${title} in IINA`);
-  } else if (how === "vlcapp") {
-    // on Android: an intent naming VLC
-    go(`intent://${r.url.replace(/^[a-z]+:\/\//i, "")}#Intent;scheme=${r.url.split(":")[0]};package=org.videolan.vlc;type=video/*;end`);
-    toast(`Opening ${title} in VLC`);
   } else showCopy(r.url);
 }
 // Hand a link to the app it's for (one place, so the tests can watch it)
@@ -421,8 +418,8 @@ const TIPS = {
     any: "Play saves a small <b>.m3u</b> playlist. Pick which player opens .m3u files, once." },
   xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>. To resume recordings, VLC needs one setting changed." },
   iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed." },
-  vlcapp: { any: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
   copy: { ios: "On iPhone and iPad, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
+    android: "On Android, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
     any: "Play copies the stream's address, to paste into any player." },
 };
 function showTip() {
@@ -860,17 +857,14 @@ const STEPS = {
     copy: ["~On iPhone and iPad, use the <b>Channels</b> app: it plays everything on your DVR, live TV and recordings, with nothing to set up. This page can still copy a stream's address for another app."],
   },
   android: {
-    vlcapp: ["Install <b>VLC for Android</b> from Google Play.",
-      "The VLC app can't be told where to start, so recordings and virtual channels start at the beginning."],
-    copy: ["Paste into VLC: <b>More → New stream</b>."],
+    copy: ["~On Android, use the <b>Channels</b> app: it plays everything on your DVR, live TV and recordings, with nothing to set up. This page can still copy a stream's address for another app."],
   },
 };
-const PLAYER_NAME = { playlist: "Generic playlist (.m3u)", xspf: "VLC playlist (.xspf)", iina: "IINA", vlcapp: "VLC app", copy: "Copy stream address" };
+const PLAYER_NAME = { playlist: "Generic playlist (.m3u)", xspf: "VLC playlist (.xspf)", iina: "IINA", copy: "Copy stream address" };
 const PLAYER_INTRO = {
   playlist: "Play saves a small playlist file with the stream's address, and the app that opens .m3u files plays it.",
   xspf: "Play saves a small playlist in VLC's own format, which opens in VLC.",
   iina: "Play opens the stream straight in IINA, with no file saved. Resume and virtual channels start at the right point.",
-  vlcapp: "Play opens the stream in the VLC app.",
   copy: "Play copies the stream's address. Paste it into any player.",
 };
 const BROWSER_STEPS = {
@@ -941,7 +935,7 @@ function renderHelp(main) {
   // Other devices, folded away
   const oh = el("h3", null, "Other devices"); oh.id = "help-other";
   art.append(oh, el("p", null, "Open this page on another device and its own setup comes first. In short:"));
-  for (const os of ["mac", "windows", "linux", "android"]) {   // iPhone and iPad: the Channels app
+  for (const os of ["mac", "windows", "linux"]) {   // phones and tablets: the Channels app
     if (os === OS) continue;
     const det = el("details"), sum = el("summary", null, OS_SHORT[os]); det.appendChild(sum);
     for (const id of Object.keys(STEPS[os])) {
