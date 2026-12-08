@@ -389,7 +389,7 @@ $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.
 
 // The first time each way to play is chosen on a device: what it needs, and a way to the setup steps
 const TIPS = {
-  playlist: { mac: "Play saves a small <b>.m3u</b> playlist. A Mac opens those in the Music app until you pick a player for them, once.",
+  playlist: { mac: "Play saves a small <b>.m3u</b> playlist. A Mac opens those in Music, so this means making VLC or IINA the app for <i>all</i> .m3u files.",
     any: "Play saves a small <b>.m3u</b> playlist. Pick which player opens .m3u files, once." },
   xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>. To resume recordings, VLC needs one setting changed." },
   iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed." },
@@ -696,7 +696,7 @@ const CMD = {
 };
 const WHERE = { mac: "Terminal (in Applications → Utilities)", linux: "a terminal", windows: "PowerShell (from the Start menu)" };
 // Steps for each way to play on each platform. A step is HTML, or { text, cmd } for a command to paste.
-// "~" starts a note shown before the numbered steps.
+// "~" starts a note shown before the numbered steps, "!" one shown after them.
 const browserStep = "Let your browser open playlists as they download: see <a href='#help-browser'>Your browser</a> below.";
 const resumeStep = "For <b>Resume</b> and virtual channels in VLC, change one VLC setting: see <a href='#help-resume'>VLC: starting partway in</a> below.";
 const STEPS = {
@@ -705,7 +705,8 @@ const STEPS = {
       "Install <b>VLC</b> (videolan.org) or <b>IINA</b> (iina.io).",
       { text: `Make it the app for .m3u files: paste one of these into ${WHERE.mac}.`, cmd: [["VLC", CMD.macVlc], ["IINA", CMD.macIina]],
         after: "Or by hand: in Finder select any .m3u file (Play saves them to Downloads), choose <b>File → Get Info</b>, pick the app under <b>Open with</b>, then <b>Change All…</b>" },
-      browserStep, resumeStep],
+      browserStep, resumeStep,
+      "!<b>What this changes:</b> every .m3u file on this Mac opens in your player instead of Music, not only the ones Play saves. That includes playlists exported from Music and internet-radio .m3u files; VLC and IINA play those too, but they won't go to Music. To go back, use Get Info on any .m3u file, choose <b>Music</b>, then <b>Change All…</b> If you'd rather leave .m3u files alone, choose <b>VLC playlist (.xspf)</b> or <b>IINA</b> instead: neither touches them."],
     xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on; nothing else claims them.", browserStep, resumeStep],
     iina: ["Install <b>IINA</b> from iina.io.", "The first time, the browser asks to open IINA. Allow it, and tick <b>Always allow</b> if it's offered.",
       "IINA sizes its own window, so a standard-definition channel opens small. For full screen, choose it under <b>Player</b> in Settings. For a bigger window, set one in IINA's settings, under the window size it opens new videos at."],
@@ -756,6 +757,7 @@ const RESUME = "Over the network, VLC can't tell how long a recording is, so <b>
 // One step: HTML, a note, or a command with a Copy button
 function stepItem(st, ol, frag) {
   if (typeof st === "string" && st.startsWith("~")) { const p = el("p", "note"); p.innerHTML = st.slice(1); frag.insertBefore(p, ol); return; }
+  if (typeof st === "string" && st.startsWith("!")) { const p = el("p", "note"); p.innerHTML = st.slice(1); frag.appendChild(p); return; }   // after the steps
   const li = el("li");
   if (typeof st === "string") { li.innerHTML = st; ol.appendChild(li); return; }
   const t = el("div"); t.innerHTML = st.text; li.appendChild(t);
@@ -807,6 +809,8 @@ function renderHelp(main) {
     const bh = el("h3", null, "Your browser"); bh.id = "help-browser";
     art.append(bh, el("p", null, "Playlists arrive as downloads, so the browser has to hand them to your player instead of keeping them."),
       stepsFor([...BROWSER_STEPS.any, ...(BROWSER_STEPS[OS] || [])], true));
+    const bn = el("p", "note"); bn.innerHTML = "<b>What this changes:</b> the browser opens <i>every</i> download of that type, from any site, not just from this page. And each Play still saves a small file in Downloads (a few hundred bytes); they're safe to delete. To turn it off in Chrome, go to Settings → Downloads → <b>Clear</b> next to auto-open.";
+    art.appendChild(bn);
   }
   // Other devices, folded away
   const oh = el("h3", null, "Other devices"); oh.id = "help-other";
