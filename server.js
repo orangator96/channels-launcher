@@ -244,6 +244,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 502, { error: `The DVR at ${dvr} didn't list its recordings: ${last ? why(last) : "unexpected reply"}` });
     }
 
+    // /link/<id>: a stream link's web page (an imported .strmlnk that points at a streaming service, not a video)
+    const lm = /^\/link\/(\d{1,20})$/.exec(p);
+    if (lm && m === "GET") {
+      if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
+      let f = null;
+      try { f = await dvrJson(`/dvr/files/${lm[1]}`, 15); } catch { /* answered below */ }
+      const to = (f && Array.isArray(f.StreamLinks) ? f.StreamLinks : []).find(u => typeof u === "string" && /^https?:\/\//i.test(u));
+      if (!to) return send(res, 404, { error: "This recording has no stream link to open." });
+      res.writeHead(302, { Location: to, "Cache-Control": "no-store" }); return res.end();
+    }
+
     // /play/live/<number>   /play/rec/<id>?start=<s>   /play/virtual/<id>?aired=<unix s when the airing began>
     // each with &title=..; .m3u or .xspf for a playlist file, or as=url for { url, start }
     const pm = /^\/play\/(live|rec|virtual)\/([^/]+?)(?:\.(m3u|xspf))?$/.exec(p);

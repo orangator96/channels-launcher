@@ -58,6 +58,11 @@ for (const [title, n] of recShows) for (let e = 0; e < n; e++) {
     playback_time: e === 0 ? 900 : 0, watched: e === 2, created_at: (now - (id % 40) * 86400000 / 3), thumbnail_url: `http://localhost:${port}/dvr/files/${id}/thumb.jpg` });
 }
 recs.push({ id: "1999", title: "Deleted thing", deleted: true });
+// a season of a series, and a stream link: an imported .strmlnk that points at a streaming service's web page
+recs.push({ id: "1201", show_id: "s77", title: "Slow Horses", season_number: 2, episode_number: 3, episode_title: "From Upshott with Love", duration: 3000, playback_time: 0, watched: false, created_at: now - 3600000, path: "/shares/DVR/TV/Slow Horses/Slow Horses S02E03.mpg" });
+recs.push({ id: "1202", show_id: "s88", title: "Stick", season_number: 2, episode_number: 6, episode_title: "Jung and the Restless", tags: ["Apple TV+"], playback_time: 0, watched: false, created_at: now - 7200000, path: "/shares/DVR/Imports/TV/slm/Stick (2025)/Season 02/S02E06.strmlnk" });
+files[1202] = { ID: "1202", Path: "slm/Stick (2025)/Season 02/S02E06.strmlnk", Duration: 0, StreamLinks: ["https://tv.example.com/episode/stick-s2e6"] };
+files[1203] = { ID: "1203", Path: "slm/x.strmlnk", StreamLinks: ["javascript:alert(1)"] };
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), p = u.pathname;

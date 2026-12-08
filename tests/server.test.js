@@ -41,7 +41,7 @@ test("against a mock DVR", async t => {
   t.after(() => kids.forEach(k => k.kill()));
   const B = `http://127.0.0.1:${appPort}`;
   for (let i = 0; i < 50; i++) { try { await fetch(B + "/api/status"); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
-  const get = p => fetch(B + p);
+  const get = (p, o) => fetch(B + p, o);
   const viaHost = (p, host) => new Promise((resolve, reject) => require("node:http").get(B + p, { headers: { Host: host } }, r => {
     let s = ""; r.on("data", c => s += c); r.on("end", () => resolve(JSON.parse(s)));
   }).on("error", reject));   // fetch() ignores a Host header
@@ -52,6 +52,11 @@ test("against a mock DVR", async t => {
   assert.match(chans[0].url, new RegExp(`^http://127\\.0\\.0\\.1:${dvrPort}/devices/ANY/channels/2\\.1/stream\\.mpg`));   // as the viewer reaches the DVR
   assert.ok(Array.isArray(await (await get("/api/guide")).json()));
   assert.ok((await (await get("/api/recordings")).json()).some(r => r.title === "Jeopardy!"));
+  // a stream link's Open button goes to the streaming service's page, and only to a web address
+  const link = await get("/link/1202", { redirect: "manual" });
+  assert.equal(link.status, 302); assert.equal(link.headers.get("location"), "https://tv.example.com/episode/stick-s2e6");
+  assert.equal((await get("/link/1203", { redirect: "manual" })).status, 404);
+  assert.equal((await get("/link/1001", { redirect: "manual" })).status, 404);
 
   // live: the export's address and token, on the DVR as the viewer reaches it (the export names it 192.0.2.10)
   const live = await get("/play/live/6010.m3u?title=ESPN");
