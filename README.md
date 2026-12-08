@@ -12,7 +12,7 @@ A web page for your [Channels DVR](https://getchannels.com): what's on now, the 
 the stream in a player on your computer (VLC, IINA, mpv) instead of a browser player. The player gets the DVR's
 original stream, so the DVR doesn't transcode anything, and video never passes through this app.
 
-![On Now: what each channel is airing, with the DVR's own filters down the side](docs/images/on-now.png)
+![On Now: what each channel is airing, with the DVR's own filters above](docs/images/on-now.png)
 
 | | | |
 |---|---|---|
@@ -68,7 +68,7 @@ Add `--host 0.0.0.0` to open it from other computers too.
 ## On Now and the guide
 
 **On Now** shows what each channel is airing, with its artwork and how long is left; the **Guide** is the grid.
-Both have the same filters down the side, and they're the DVR's own: the ones its Live TV settings turn on for the
+Both have the same strip of filters above them, and they're the DVR's own: the ones its Live TV settings turn on for the
 Channels apps (Favorites, All Channels, HD Channels) and the channel collections it lists for them, in the same
 order (Settings → Channel Collections in the DVR's web page). Change them there and Launcher follows. A collection
 holds the channels it names, in its order, then any channel whose program right now matches its rules (genres,

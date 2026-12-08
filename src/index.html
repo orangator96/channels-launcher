@@ -76,15 +76,13 @@
   .nowline { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--air); z-index: 2; pointer-events: none; }
   .nowpill { position: absolute; top: 6px; transform: translateX(-50%); background: var(--air); color: #fff; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; z-index: 5; white-space: nowrap; }
 
-  /* the filter list beside On Now and the guide */
-  .tv { flex: 1; min-height: 0; display: flex; }
-  .tvbody { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .railbox { flex: none; display: flex; }
-  .rail { width: 190px; overflow: auto; padding: 12px 8px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; gap: 2px; }
-  .rail button { text-align: left; background: none; border: 0; color: var(--dim); padding: 8px 12px; border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rail button:hover { color: var(--text); background: var(--surface); }
-  .rail button[aria-current=true] { color: var(--text); background: var(--raised); box-shadow: inset 3px 0 0 var(--air); }
-  .railsel { display: none; }
+  /* the filters: a strip above On Now and the guide, scrolling sideways when there are many */
+  .tv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .tvbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .rail { flex: none; display: flex; gap: 8px; padding: 10px 18px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--rule); }
+  .rail button { flex: none; background: var(--surface); border: 1px solid var(--rule); color: var(--dim); padding: 6px 14px; border-radius: 16px; cursor: pointer; font-weight: 600; font-size: 13px; white-space: nowrap; }
+  .rail button:hover { color: var(--text); border-color: #3d4d6c; }
+  .rail button[aria-current=true] { color: var(--base); background: var(--text); border-color: var(--text); }
   /* On Now: what's airing, as tiles */
   .onnow { flex: 1; overflow: auto; padding: 18px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px 16px; }
@@ -207,8 +205,7 @@
     .search { order: 5; flex-basis: 100%; max-width: none; }
     .spacer { display: none; }
     .ep { grid-template-columns: 96px 1fr; } .ep .acts { grid-column: 1 / -1; flex-direction: row; }
-    .tv { flex-direction: column; } .rail { display: none; }
-    .railsel { display: block; margin: 10px 12px 0; background: var(--surface); color: var(--text); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; width: calc(100% - 24px); }
+    .rail { padding: 8px 12px; }
     .tiles { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
   }
   @media (prefers-reduced-motion: reduce) { .drawer, #toast { transition: none; } .copied::after { animation: none; } }
@@ -624,17 +621,15 @@ function emptyText(q) {
   if (q) return `Nothing${f && f.key !== "all" ? " in " + f.name : ""} matches “${S.query}”.`;
   return f && f.key !== "all" ? `Nothing in ${f.name} right now.` : "The DVR has no channels to show.";
 }
-// The list down the side (a menu on a narrow screen). The guide shows it unless the DVR's apps hide it there.
+// The strip of filters above the view. The guide shows it unless the DVR's apps hide the filter bar there.
 function filterRail(view) {
   const list = filterList();
   if (list.length < 2 || (view === "live" && S.filters && !S.filters.guideBar)) return null;
   const cur = currentFilter(), pick = key => { store.set("filter", key); render(); };
   const rail = el("nav", "rail"); rail.setAttribute("aria-label", "Filters");
   for (const x of list) { const b = el("button", null, x.name); if (x.key === cur.key) b.setAttribute("aria-current", "true"); b.onclick = () => pick(x.key); rail.appendChild(b); }
-  const sel = el("select", "railsel"); sel.setAttribute("aria-label", "Filter");
-  for (const x of list) sel.appendChild(new Option(x.name, x.key, false, x.key === cur.key));
-  sel.onchange = () => pick(sel.value);
-  const box = el("div", "railbox"); box.append(rail, sel); return box;
+  rail.scrollLeft = S.railScroll || 0; rail.addEventListener("scroll", () => { S.railScroll = rail.scrollLeft; }, { passive: true });
+  return rail;
 }
 function renderTV(main) {
   const tv = el("div", "tv"), body = el("div", "tvbody"), rail = filterRail(S.tab);
