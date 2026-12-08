@@ -87,6 +87,9 @@ own.
 | IINA | Mac | Opens the stream straight in IINA | Install IINA; the browser asks once whether to open it |
 | Copy stream address | all (the only choice on phones and tablets, which have the Channels app) | Copies the address in one click, to paste into any player | None |
 
+On Linux, any common player works (VLC, mpv, Celluloid, Haruna, SMPlayer, GNOME Videos); if antenna channels play
+without picture or sound, install your distribution's codecs or use the player's Flathub version.
+
 The page shows a short tip the first time you choose each one, and **Help** (the ? button) has the setup for the
 device you're on: the steps for each way to play, with commands to paste where a setting can be scripted (making VLC
 or IINA the app for `.m3u` files on a Mac, VLC for playlists on Linux, and VLC's demuxer setting below). Settings

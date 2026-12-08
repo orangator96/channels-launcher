@@ -426,7 +426,7 @@ $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.
 const TIPS = {
   playlist: { mac: "Play saves a small <b>.m3u</b> playlist. A Mac opens those in Music, so this means making VLC or IINA the app for <i>all</i> .m3u files.",
     any: "Play saves a small <b>.m3u</b> playlist. Pick which player opens .m3u files, once." },
-  xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>. To resume recordings, VLC needs one setting changed." },
+  xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>, which needs to be installed." },
   iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed." },
   copy: { ios: "On iPhone and iPad, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
     android: "On Android, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
@@ -847,34 +847,34 @@ const WHERE = { mac: "Terminal (in Applications → Utilities)", linux: "a termi
 // Steps for each way to play on each platform. A step is HTML, or { text, cmd } for a command to paste.
 // "~" starts a note shown before the numbered steps, "!" one shown after them.
 const browserStep = "Let your browser open playlists as they download: see <a href='#help-browser'>Your browser</a> below.";
-const resumeStep = "For <b>Resume</b> and virtual channels in VLC, change one VLC setting: see <a href='#help-resume'>VLC: starting partway in</a> below.";
+const codecStep = "If a channel plays without picture or sound, the player is missing a codec: antenna channels are MPEG-2 video with Dolby (AC-3) sound. Install your distribution's codecs (Ubuntu: <code>sudo apt install ubuntu-restricted-extras</code>; Fedora: the multimedia codecs from RPM Fusion), or use the player's Flathub version, which includes them.";
 const STEPS = {
   mac: {
     playlist: ["~A Mac opens .m3u files in the <b>Music</b> app until you pick a player for them.",
       "Install <b>VLC</b> (videolan.org) or <b>IINA</b> (iina.io).",
       { text: `Make it the app for .m3u files: paste one of these into ${WHERE.mac}.`, cmd: [["VLC", CMD.macVlc], ["IINA", CMD.macIina]],
         after: "Or by hand: in Finder select any .m3u file (Play saves them to Downloads), choose <b>File → Get Info</b>, pick the app under <b>Open with</b>, then <b>Change All…</b>" },
-      browserStep, resumeStep,
+      browserStep,
       "!<b>What this changes:</b> every .m3u file on this Mac opens in your player instead of Music, not only the ones Play saves. That includes playlists exported from Music and internet-radio .m3u files; VLC and IINA play those too, but they won't go to Music. To go back, use Get Info on any .m3u file, choose <b>Music</b>, then <b>Change All…</b> If you'd rather leave .m3u files alone, choose <b>VLC playlist (.xspf)</b> or <b>IINA</b> instead: neither touches them."],
-    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on; nothing else claims them.", browserStep, resumeStep],
+    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on; nothing else claims them.", browserStep],
     iina: ["Install <b>IINA</b> from iina.io.", "The first time, the browser asks to open IINA. Allow it, and tick <b>Always allow</b> if it's offered.",
       "IINA sizes its own window, so a standard-definition channel opens small. For full screen, choose it under <b>Player</b> in Settings. For a bigger window, set one in IINA's settings, under the window size it opens new videos at."],
     copy: ["<b>VLC</b>: File → Open Network, paste, Open.", "<b>IINA</b>: File → Open URL, paste."],
   },
   windows: {
-    playlist: ["Install <b>VLC</b> from videolan.org (or mpv).",
-      "Make it the app for .m3u files. Windows doesn't let a command change this, so: right-click any .m3u file in Downloads → <b>Open with → Choose another app</b> → <b>VLC</b> → <b>Always</b>.",
-      browserStep, resumeStep],
-    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on.", browserStep, resumeStep],
+    playlist: ["Install a player: <b>VLC</b> (videolan.org), <b>mpv</b>, or <b>MPC-HC</b>. Each plays every channel as installed.",
+      "Make it the app for .m3u files. Windows doesn't let a command change this, so: right-click any .m3u file in Downloads → <b>Open with → Choose another app</b> → your player → <b>Always</b>.",
+      browserStep],
+    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on.", browserStep],
     copy: ["<b>VLC</b>: Media → Open Network Stream, paste, Play.", "<b>mpv</b>: <code>mpv \"&lt;address&gt;\"</code>"],
   },
   linux: {
-    playlist: ["Install <b>VLC</b> from your distribution or Flathub (or mpv, or Celluloid).",
-      { text: `Make VLC the app for playlists: paste this into ${WHERE.linux}.`, cmd: [["VLC", CMD.linuxVlc]],
-        after: "For mpv or Celluloid, use your file manager: right-click an .m3u file → <b>Properties → Open With</b> → <b>Set as default</b>." },
-      browserStep, resumeStep],
+    playlist: ["Install a player, from your distribution or Flathub: <b>VLC</b>, <b>mpv</b>, <b>Celluloid</b> or <b>GNOME Videos</b> (GNOME), <b>Haruna</b> (KDE), or <b>SMPlayer</b>. Any of them plays these playlists.",
+      { text: `Make it the app for .m3u files. For VLC, paste this into ${WHERE.linux}:`, cmd: [["VLC", CMD.linuxVlc]],
+        after: "For any other player, use your file manager: right-click an .m3u file (Play saves them to Downloads) → <b>Properties → Open With</b> → your player → <b>Set as default</b>." },
+      codecStep, browserStep],
     xspf: ["Install <b>VLC</b> from your distribution or Flathub.",
-      { text: `If .xspf files open in something else, paste this into ${WHERE.linux}.`, cmd: [["VLC", CMD.linuxVlc]] }, browserStep, resumeStep],
+      { text: `If .xspf files open in something else, paste this into ${WHERE.linux}.`, cmd: [["VLC", CMD.linuxVlc]] }, codecStep, browserStep],
     copy: ["<b>VLC</b>: Media → Open Network Stream, paste, Play.", "<b>mpv</b>: <code>mpv '&lt;address&gt;'</code>"],
   },
   ios: {
@@ -888,7 +888,7 @@ const PLAYER_NAME = { playlist: "Generic playlist (.m3u)", xspf: "VLC playlist (
 const PLAYER_INTRO = {
   playlist: "Play saves a small playlist file with the stream's address, and the app that opens .m3u files plays it.",
   xspf: "Play saves a small playlist in VLC's own format, which opens in VLC.",
-  iina: "Play opens the stream straight in IINA, with no file saved. Resume and virtual channels start at the right point.",
+  iina: "Play opens the stream straight in IINA, with no file saved.",
   copy: "Play copies the stream's address. Paste it into any player.",
 };
 const BROWSER_STEPS = {
@@ -896,7 +896,7 @@ const BROWSER_STEPS = {
     "<b>Firefox</b>: when it asks what to do with the file, pick your player and tick <b>Do this automatically for files like this</b>."],
   mac: ["<b>Safari</b> keeps downloads in the Downloads folder instead of opening them. Open them from there, or use Chrome, or choose IINA, which needs no file."],
 };
-const RESUME = "Over the network, VLC can't tell how long a recording is, so <b>Resume</b> and virtual channels start at the beginning and you can't drag through the recording. Switching VLC to its FFmpeg demuxer fixes that. Live TV works either way, and so does everything else VLC plays.";
+const RESUME = "Only if you want recordings to pick up where you left off in VLC. Over the network VLC can't tell how long a recording is, so it starts them at the beginning and can't skip around in them; switching it to its FFmpeg demuxer fixes that. Everything else plays the same either way.";
 
 // One step: HTML, a note, or a command with a Copy button
 function stepItem(st, ol, frag) {
@@ -934,7 +934,7 @@ function renderHelp(main) {
   const nav = el("nav");
   const link = (id, text) => { const a = el("a", null, text); a.href = "#help-" + id; nav.appendChild(a); };
   for (const id of order) link(id, PLAYER_NAME[id]);
-  if (desktop) { link("resume", "VLC: starting partway in"); link("browser", "Your browser"); }
+  if (desktop) { link("browser", "Your browser"); link("resume", "Optional: resuming in VLC"); }
   link("other", "Other devices");
   art.appendChild(nav);
 
@@ -944,17 +944,17 @@ function renderHelp(main) {
     art.append(h3, el("p", null, PLAYER_INTRO[id]), stepsFor(STEPS[OS][id], id === "copy"));
   }
   if (desktop) {
-    const rh = el("h3", null, "VLC: starting partway in"); rh.id = "help-resume";
-    const rp = el("p"); rp.innerHTML = RESUME;
-    art.append(rh, rp, stepsFor([
-      "Quit VLC first: it saves its settings when it quits, over any change.",
-      { text: `Paste this into ${WHERE[OS]}.`, cmd: [["", CMD.demux[OS]]],
-        after: `Or by hand: in VLC open <b>${OS === "mac" ? "VLC → Settings" : "Tools → Preferences"}</b>, choose <b>All</b> under Show settings, then <b>Input / Codecs → Demuxers</b>, set <b>Demux module</b> to <b>FFmpeg demuxer</b>, and Save. To undo it, set it back to Automatic.` }]));
     const bh = el("h3", null, "Your browser"); bh.id = "help-browser";
     art.append(bh, el("p", null, "Playlists arrive as downloads, so the browser has to hand them to your player instead of keeping them."),
       stepsFor([...BROWSER_STEPS.any, ...(BROWSER_STEPS[OS] || [])], true));
     const bn = el("p", "note"); bn.innerHTML = "<b>What this changes:</b> the browser opens <i>every</i> download of that type, from any site, not just from this page. And each Play still saves a small file in Downloads (a few hundred bytes); they're safe to delete. To turn it off in Chrome, go to Settings → Downloads → <b>Clear</b> next to auto-open.";
     art.appendChild(bn);
+    const rh = el("h3", null, "Optional: resuming in VLC"); rh.id = "help-resume";
+    const rp = el("p"); rp.innerHTML = RESUME;
+    art.append(rh, rp, stepsFor([
+      "Quit VLC first: it saves its settings when it quits, over any change.",
+      { text: `Paste this into ${WHERE[OS]}.`, cmd: [["", CMD.demux[OS]]],
+        after: `Or by hand: in VLC open <b>${OS === "mac" ? "VLC → Settings" : "Tools → Preferences"}</b>, choose <b>All</b> under Show settings, then <b>Input / Codecs → Demuxers</b>, set <b>Demux module</b> to <b>FFmpeg demuxer</b>, and Save. To undo it, set it back to Automatic.` }]));
   }
   // Other devices, folded away
   const oh = el("h3", null, "Other devices"); oh.id = "help-other";
@@ -965,7 +965,7 @@ function renderHelp(main) {
     for (const id of Object.keys(STEPS[os])) {
       det.appendChild(el("h4", null, PLAYER_NAME[id]));
       // the browser and VLC sections are this device's; leave out the steps that point to them
-      det.appendChild(stepsFor(STEPS[os][id].filter(st => st !== browserStep && st !== resumeStep), id === "copy"));
+      det.appendChild(stepsFor(STEPS[os][id].filter(st => st !== browserStep), id === "copy"));
     }
     art.appendChild(det);
   }
