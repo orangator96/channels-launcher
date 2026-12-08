@@ -12,11 +12,11 @@ A web page for your [Channels DVR](https://getchannels.com): what's on now, the 
 the stream in a player on your computer (VLC, IINA, mpv) instead of a browser player. The player gets the DVR's
 original stream, so the DVR doesn't transcode anything, and video never passes through this app.
 
-![On Now: what each channel is airing, with the DVR's own filters above](docs/images/on-now.png)
+![On Now: what each channel is airing, with the DVR's own filters above](docs/images/on-now.jpg)
 
 | | | |
 |---|---|---|
-| ![The guide](docs/images/guide.png) | ![Recordings, by show](docs/images/recordings.png) | ![Help sets up the device you're on](docs/images/help.png) |
+| ![The guide](docs/images/guide.jpg) | ![Recordings, by show](docs/images/recordings.png) | ![Help sets up the device you're on](docs/images/help.png) |
 
 It runs on Mac, Windows and Linux browsers. The app itself is a small Node server with no packages; run it on any
 machine that can reach the DVR, in Docker or straight from Node.
@@ -85,8 +85,10 @@ own.
 | Generic playlist (.m3u) | Mac, Windows, Linux | The browser saves a small `.m3u` file and your player (VLC, IINA, mpv, Celluloid…) opens it | Make your player the app for `.m3u` files (a Mac gives them to the Music app at first), and tell the browser to open them (Chrome: *Always open files of this type* on the first download; Firefox: *Do this automatically for files like this*). Safari always leaves them in Downloads |
 | VLC playlist (.xspf) | Mac, Windows, Linux | The browser saves a small `.xspf` file, VLC's own format, which opens in VLC | Install VLC, and tell the browser to open the files as above |
 | IINA | Mac | Opens the stream straight in IINA | Install IINA; the browser asks once whether to open it |
-| VLC app | iPhone, iPad, Android | Opens the stream in the VLC app | Install VLC |
-| Copy stream address | all | Copies the address in one click, to paste into any player | None |
+| Copy stream address | all (the only choice on phones and tablets, which have the Channels app) | Copies the address in one click, to paste into any player | None |
+
+On Linux, any common player works (VLC, mpv, Celluloid, Haruna, SMPlayer, GNOME Videos); if antenna channels play
+without picture or sound, install your distribution's codecs or use the player's Flathub version.
 
 The page shows a short tip the first time you choose each one, and **Help** (the ? button) has the setup for the
 device you're on: the steps for each way to play, with commands to paste where a setting can be scripted (making VLC
@@ -126,11 +128,12 @@ npm test
 ```
 
 runs unit checks and the app against a pretend DVR (`tests/mock_dvr.js`). To look at the page without a DVR:
-`node tests/mock_dvr.js 18089` and `node server.js localhost:18089`.
+`node tests/mock_dvr.js 18089` and `node server.js localhost:18089`. With `DEMO=1` the pretend DVR draws logos and
+artwork; with `LOTS=1` it has about 500 channels, for checking the page stays quick with a big lineup.
 
 They cover parsing the DVR's replies, the playlist and link formats, the start point on virtual channels, the
-logo allow-list and stream links, all against a pretend DVR. They don't drive real players: VLC, IINA and the
-phone apps were checked by hand, and some of the setup commands in Help have only been run on Linux.
+logo allow-list and stream links, all against a pretend DVR. They don't drive real players: VLC and IINA were
+checked by hand, and some of the setup commands in Help have only been run on Linux.
 
 ## License
 

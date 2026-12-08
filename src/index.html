@@ -52,6 +52,8 @@
   .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid var(--rule); padding: 8px 0 0 8px; color: var(--dim); font-size: 13px; white-space: nowrap; }
   .tick.hour { color: var(--text); font-weight: 600; }
   .row { display: flex; height: var(--row-h); border-bottom: 1px solid var(--rule); }
+  .gbody { position: relative; }
+  .gbody > .row { position: absolute; left: 0; }
   .chan { position: sticky; left: 0; z-index: 3; width: var(--chan-w); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--surface); border-right: 1px solid var(--rule); cursor: pointer; text-align: left; border-top: 0; border-left: 0; border-bottom: 0; }
   .chan:hover { background: var(--raised); }
   .chan .logo { width: 48px; height: 34px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: rgba(255,255,255,.06); overflow: hidden; }
@@ -86,7 +88,7 @@
   /* On Now: what's airing, as tiles */
   .onnow { flex: 1; overflow: auto; padding: 18px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px 16px; }
-  .tile { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; color: inherit; min-width: 0; }
+  .tile { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 3px; color: inherit; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 240px; }
   .tart { aspect-ratio: 16/9; border-radius: 8px; background: var(--surface) center/cover no-repeat; border: 1px solid var(--rule); position: relative; overflow: hidden; margin-bottom: 6px; }
   .tart.noart { display: flex; align-items: center; justify-content: center; font-family: var(--round); font-weight: 700; color: var(--dim); }
   .tart .tbar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--air); }
@@ -195,7 +197,7 @@
   .modal input { width: 100%; margin: 12px 0; background: var(--base); border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px; }
 
   /* narrow screens: what's on now, as a list */
-  .list .row { height: auto; min-height: var(--row-h); }
+  .list .row { height: auto; min-height: var(--row-h); content-visibility: auto; contain-intrinsic-size: auto var(--row-h); }
   .list .chan { width: 100%; position: static; border-right: 0; padding: 10px 14px; gap: 12px; background: none; }
   .list .chan .cn { flex: 1; }
   .list .chan .now { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -208,6 +210,9 @@
     .rail { padding: 8px 12px; }
     .tiles { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
   }
+  /* a press shows at once, before anything it starts has finished */
+  .btn:active, .iconbtn:active, .seg button:active, .rail button:active, .linkbtn:active { transform: translateY(1px); }
+  .tile:active .tart, .show:active .art, .prog.live:active, .chan:active { filter: brightness(.9); }
   @media (prefers-reduced-motion: reduce) { .drawer, #toast { transition: none; } .copied::after { animation: none; } }
 </style>
 </head>
@@ -337,6 +342,11 @@ function imgSrc(u) {
   return /^https?:\/\//i.test(u) ? u : null;
 }
 function setBg(node, u) { const src = imgSrc(u); if (src) node.style.backgroundImage = `url("${src.replace(/"/g, "%22")}")`; }
+// Artwork in long lists (On Now, Recordings) loads as it comes near the screen, not hundreds at once
+const lazyArt = "IntersectionObserver" in window ? new IntersectionObserver(es => {
+  for (const e of es) if (e.isIntersecting) { lazyArt.unobserve(e.target); setBg(e.target, e.target.dataset.art); }
+}, { rootMargin: "600px 0px" }) : null;
+function lazyBg(node, u) { if (!u) return; if (!lazyArt) return setBg(node, u); node.dataset.art = u; lazyArt.observe(node); }
 
 // ---------------------------------------------------------------- playing
 // What this device can do with a stream: the choices differ by platform. An iPad reports itself as a Mac.
@@ -347,8 +357,9 @@ const PLAYERS = {
   mac: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["iina", "IINA"], ["copy", "Copy stream address"]],
   windows: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
   linux: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
-  ios: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
-  android: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
+  // phones and tablets have the Channels app, which plays the DVR directly: nothing to set up here
+  ios: [["copy", "Copy stream address"]],
+  android: [["copy", "Copy stream address"]],
 }[OS];
 const playerSel = $("#player");
 for (const [v, label] of PLAYERS) playerSel.appendChild(new Option(label, v));
@@ -382,11 +393,6 @@ async function play(kind, key, title, opts = {}) {
     go("iina://weblink?url=" + encodeURIComponent(r.url) + (r.start > 0 ? `&mpv_start=${r.start}` : "") +
       (store.get("iinaWin", "") === "full" ? "&full_screen=1" : ""));
     toast(`Opening ${title} in IINA`);
-  } else if (how === "vlcapp") {
-    // VLC's own links on phones and tablets: its x-callback on iOS, an intent naming VLC on Android
-    go(OS === "ios" ? "vlc-x-callback://x-callback-url/stream?url=" + encodeURIComponent(r.url)
-      : `intent://${r.url.replace(/^[a-z]+:\/\//i, "")}#Intent;scheme=${r.url.split(":")[0]};package=org.videolan.vlc;type=video/*;end`);
-    toast(`Opening ${title} in VLC`);
   } else showCopy(r.url);
 }
 // Hand a link to the app it's for (one place, so the tests can watch it)
@@ -420,10 +426,11 @@ $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.
 const TIPS = {
   playlist: { mac: "Play saves a small <b>.m3u</b> playlist. A Mac opens those in Music, so this means making VLC or IINA the app for <i>all</i> .m3u files.",
     any: "Play saves a small <b>.m3u</b> playlist. Pick which player opens .m3u files, once." },
-  xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>. To resume recordings, VLC needs one setting changed." },
+  xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>, which needs to be installed." },
   iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed." },
-  vlcapp: { any: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
-  copy: { any: "Play copies the stream's address, to paste into any player." },
+  copy: { ios: "On iPhone and iPad, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
+    android: "On Android, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
+    any: "Play copies the stream's address, to paste into any player." },
 };
 function showTip() {
   const how = playerSel.value, t = TIPS[how], text = t[OS] || t.any;
@@ -469,12 +476,15 @@ function renderGuide(main) {
   }
   const pill = el("div", "nowpill num", fmtTime(t)); pill.style.left = x(t) + "px"; ticks.appendChild(pill);
   ruler.append(corner, ticks); grid.appendChild(ruler);
-  const body = el("div"); body.style.position = "relative";
-  let rows = 0;
-  for (const ch of filtered(t)) {
-    if (!matches(ch, q)) continue;
-    rows++;
+  // Only the rows on screen (and a screenful either side) are built, and more as it scrolls: a lineup of hundreds of
+  // channels would otherwise be thousands of elements, built on every tab switch, filter and search.
+  const list = filtered(t).filter(ch => matches(ch, q));
+  if (!list.length) { wrap.textContent = ""; wrap.appendChild(el("div", "msg", emptyText(q))); return; }
+  const rowH = parseFloat(getComputedStyle(document.body).getPropertyValue("--row-h")) || 58;
+  const body = el("div", "gbody"); body.style.height = list.length * rowH + "px";
+  const makeRow = (ch, i) => {
     const row = el("div", "row"), lane = el("div", "lane"); lane.style.width = width + "px";
+    row.style.top = i * rowH + "px"; row.style.width = `calc(var(--chan-w) + ${width}px)`;
     row.appendChild(chanCell(ch, t));
     for (const a of airingsFor(ch)) {
       if (a.end <= from || a.start >= to) continue;
@@ -494,15 +504,26 @@ function renderGuide(main) {
       } else if (!past) p.addEventListener("click", () => toast(`${a.title} starts at ${fmtTime(a.start)} on ${ch.name || ch.number}`));
       lane.appendChild(p);
     }
-    row.appendChild(lane); body.appendChild(row);
-  }
+    row.appendChild(lane); return row;
+  };
+  const built = new Map();
+  const fill = () => {
+    const top = Math.max(0, wrap.scrollTop - (parseFloat(getComputedStyle(document.body).getPropertyValue("--ruler-h")) || 34)), h = wrap.clientHeight || 800;
+    const lo = Math.max(0, Math.floor((top - h) / rowH)), hi = Math.min(list.length - 1, Math.ceil((top + 2 * h) / rowH));
+    for (const [i, row] of built) if (i < lo || i > hi) { row.remove(); built.delete(i); }
+    for (let i = lo; i <= hi; i++) if (!built.has(i)) { const row = makeRow(list[i], i); built.set(i, row); body.appendChild(row); }
+  };
   const line = el("div", "nowline"); line.style.left = `calc(var(--chan-w) + ${x(t)}px)`; body.appendChild(line);
   grid.appendChild(body); wrap.appendChild(grid);
-  if (!rows) { wrap.textContent = ""; wrap.appendChild(el("div", "msg", emptyText(q))); return; }
   // keep the scroll position across refreshes
   wrap.scrollLeft = S.guideScroll || 0;
   if (S.guideTop) wrap.scrollTop = S.guideTop;
-  wrap.addEventListener("scroll", () => { S.guideScroll = wrap.scrollLeft; S.guideTop = wrap.scrollTop; }, { passive: true });
+  fill();
+  let pending = false;
+  wrap.addEventListener("scroll", () => {
+    S.guideScroll = wrap.scrollLeft; S.guideTop = wrap.scrollTop;
+    if (!pending) { pending = true; requestAnimationFrame(() => { pending = false; fill(); }); }
+  }, { passive: true });
 }
 function chanCell(ch, t, withNow) {
   const c = el("button", "chan"), logo = el("div", "logo"), src = imgSrc(ch.logo);
@@ -645,7 +666,7 @@ function renderOnNow(main) {
     const a = onNow(ch, t);
     if (!a || !matches(ch, q)) continue;
     const tile = el("button", "tile"), art = el("div", "tart");
-    setBg(art, a.image);
+    lazyBg(art, a.image);
     if (!a.image) { art.classList.add("noart"); art.appendChild(el("span", null, ch.name || ch.number)); }
     const bar = el("i", "tbar"); bar.style.width = Math.round((t - a.start) / (a.end - a.start) * 100) + "%"; art.appendChild(bar);
     const pl = el("span", "play", "▶"); pl.setAttribute("aria-hidden", "true"); art.appendChild(pl);
@@ -678,7 +699,7 @@ function renderShelf(main) {
   const grid = el("div", "shows");
   for (const eps of [...groups.values()].sort((a, b) => (b[0].created || 0) - (a[0].created || 0))) {
     const title = eps[0].title, card = el("button", "show"), art = el("div", "art");
-    setBg(art, eps[0].art || eps[0].thumb);
+    lazyBg(art, eps[0].art || eps[0].thumb);
     const unwatched = eps.filter(e => !e.watched).length;
     const svc = eps.every(e => e.link) && (eps.find(e => e.service) || {}).service;
     if (eps.every(e => e.link)) art.appendChild(el("span", "src", svc || "Stream link"));
@@ -703,7 +724,7 @@ function openShow(title, eps) {
     ? [...eps].sort((a, b) => b.season - a.season || b.episode - a.episode) : eps;
   for (const r of ord) {
     const row = el("div", "ep"), th = el("div", "thumb");
-    setBg(th, r.thumb || r.art);
+    lazyBg(th, r.thumb || r.art);
     const info = el("div");
     const et = el("div", "et"), code = epCode(r);
     if (code) et.appendChild(el("span", "sx num", code));
@@ -826,53 +847,48 @@ const WHERE = { mac: "Terminal (in Applications → Utilities)", linux: "a termi
 // Steps for each way to play on each platform. A step is HTML, or { text, cmd } for a command to paste.
 // "~" starts a note shown before the numbered steps, "!" one shown after them.
 const browserStep = "Let your browser open playlists as they download: see <a href='#help-browser'>Your browser</a> below.";
-const resumeStep = "For <b>Resume</b> and virtual channels in VLC, change one VLC setting: see <a href='#help-resume'>VLC: starting partway in</a> below.";
+const codecStep = "If a channel plays without picture or sound, the player is missing a codec: antenna channels are MPEG-2 video with Dolby (AC-3) sound. Install your distribution's codecs (Ubuntu: <code>sudo apt install ubuntu-restricted-extras</code>; Fedora: the multimedia codecs from RPM Fusion), or use the player's Flathub version, which includes them.";
 const STEPS = {
   mac: {
     playlist: ["~A Mac opens .m3u files in the <b>Music</b> app until you pick a player for them.",
       "Install <b>VLC</b> (videolan.org) or <b>IINA</b> (iina.io).",
       { text: `Make it the app for .m3u files: paste one of these into ${WHERE.mac}.`, cmd: [["VLC", CMD.macVlc], ["IINA", CMD.macIina]],
         after: "Or by hand: in Finder select any .m3u file (Play saves them to Downloads), choose <b>File → Get Info</b>, pick the app under <b>Open with</b>, then <b>Change All…</b>" },
-      browserStep, resumeStep,
+      browserStep,
       "!<b>What this changes:</b> every .m3u file on this Mac opens in your player instead of Music, not only the ones Play saves. That includes playlists exported from Music and internet-radio .m3u files; VLC and IINA play those too, but they won't go to Music. To go back, use Get Info on any .m3u file, choose <b>Music</b>, then <b>Change All…</b> If you'd rather leave .m3u files alone, choose <b>VLC playlist (.xspf)</b> or <b>IINA</b> instead: neither touches them."],
-    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on; nothing else claims them.", browserStep, resumeStep],
+    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on; nothing else claims them.", browserStep],
     iina: ["Install <b>IINA</b> from iina.io.", "The first time, the browser asks to open IINA. Allow it, and tick <b>Always allow</b> if it's offered.",
       "IINA sizes its own window, so a standard-definition channel opens small. For full screen, choose it under <b>Player</b> in Settings. For a bigger window, set one in IINA's settings, under the window size it opens new videos at."],
     copy: ["<b>VLC</b>: File → Open Network, paste, Open.", "<b>IINA</b>: File → Open URL, paste."],
   },
   windows: {
-    playlist: ["Install <b>VLC</b> from videolan.org (or mpv).",
-      "Make it the app for .m3u files. Windows doesn't let a command change this, so: right-click any .m3u file in Downloads → <b>Open with → Choose another app</b> → <b>VLC</b> → <b>Always</b>.",
-      browserStep, resumeStep],
-    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on.", browserStep, resumeStep],
+    playlist: ["Install a player: <b>VLC</b> (videolan.org), <b>mpv</b>, or <b>MPC-HC</b>. Each plays every channel as installed.",
+      "Make it the app for .m3u files. Windows doesn't let a command change this, so: right-click any .m3u file in Downloads → <b>Open with → Choose another app</b> → your player → <b>Always</b>.",
+      browserStep],
+    xspf: ["Install <b>VLC</b> from videolan.org. It opens .xspf playlists from then on.", browserStep],
     copy: ["<b>VLC</b>: Media → Open Network Stream, paste, Play.", "<b>mpv</b>: <code>mpv \"&lt;address&gt;\"</code>"],
   },
   linux: {
-    playlist: ["Install <b>VLC</b> from your distribution or Flathub (or mpv, or Celluloid).",
-      { text: `Make VLC the app for playlists: paste this into ${WHERE.linux}.`, cmd: [["VLC", CMD.linuxVlc]],
-        after: "For mpv or Celluloid, use your file manager: right-click an .m3u file → <b>Properties → Open With</b> → <b>Set as default</b>." },
-      browserStep, resumeStep],
+    playlist: ["Install a player, from your distribution or Flathub: <b>VLC</b>, <b>mpv</b>, <b>Celluloid</b> or <b>GNOME Videos</b> (GNOME), <b>Haruna</b> (KDE), or <b>SMPlayer</b>. Any of them plays these playlists.",
+      { text: `Make it the app for .m3u files. For VLC, paste this into ${WHERE.linux}:`, cmd: [["VLC", CMD.linuxVlc]],
+        after: "For any other player, use your file manager: right-click an .m3u file (Play saves them to Downloads) → <b>Properties → Open With</b> → your player → <b>Set as default</b>." },
+      codecStep, browserStep],
     xspf: ["Install <b>VLC</b> from your distribution or Flathub.",
-      { text: `If .xspf files open in something else, paste this into ${WHERE.linux}.`, cmd: [["VLC", CMD.linuxVlc]] }, browserStep, resumeStep],
+      { text: `If .xspf files open in something else, paste this into ${WHERE.linux}.`, cmd: [["VLC", CMD.linuxVlc]] }, codecStep, browserStep],
     copy: ["<b>VLC</b>: Media → Open Network Stream, paste, Play.", "<b>mpv</b>: <code>mpv '&lt;address&gt;'</code>"],
   },
   ios: {
-    vlcapp: ["Install <b>VLC for Mobile</b> from the App Store.", "The first time, Safari asks to open VLC. Allow it.",
-      "The VLC app can't be told where to start, so recordings and virtual channels start at the beginning."],
-    copy: ["Paste into VLC: <b>Network → Open Network Stream</b>."],
+    copy: ["~On iPhone and iPad, use the <b>Channels</b> app: it plays everything on your DVR, live TV and recordings, with nothing to set up. This page can still copy a stream's address for another app."],
   },
   android: {
-    vlcapp: ["Install <b>VLC for Android</b> from Google Play.",
-      "The VLC app can't be told where to start, so recordings and virtual channels start at the beginning."],
-    copy: ["Paste into VLC: <b>More → New stream</b>."],
+    copy: ["~On Android, use the <b>Channels</b> app: it plays everything on your DVR, live TV and recordings, with nothing to set up. This page can still copy a stream's address for another app."],
   },
 };
-const PLAYER_NAME = { playlist: "Generic playlist (.m3u)", xspf: "VLC playlist (.xspf)", iina: "IINA", vlcapp: "VLC app", copy: "Copy stream address" };
+const PLAYER_NAME = { playlist: "Generic playlist (.m3u)", xspf: "VLC playlist (.xspf)", iina: "IINA", copy: "Copy stream address" };
 const PLAYER_INTRO = {
   playlist: "Play saves a small playlist file with the stream's address, and the app that opens .m3u files plays it.",
   xspf: "Play saves a small playlist in VLC's own format, which opens in VLC.",
-  iina: "Play opens the stream straight in IINA, with no file saved. Resume and virtual channels start at the right point.",
-  vlcapp: "Play opens the stream in the VLC app.",
+  iina: "Play opens the stream straight in IINA, with no file saved.",
   copy: "Play copies the stream's address. Paste it into any player.",
 };
 const BROWSER_STEPS = {
@@ -880,7 +896,7 @@ const BROWSER_STEPS = {
     "<b>Firefox</b>: when it asks what to do with the file, pick your player and tick <b>Do this automatically for files like this</b>."],
   mac: ["<b>Safari</b> keeps downloads in the Downloads folder instead of opening them. Open them from there, or use Chrome, or choose IINA, which needs no file."],
 };
-const RESUME = "Over the network, VLC can't tell how long a recording is, so <b>Resume</b> and virtual channels start at the beginning and you can't drag through the recording. Switching VLC to its FFmpeg demuxer fixes that. Live TV works either way, and so does everything else VLC plays.";
+const RESUME = "Only if you want recordings to pick up where you left off in VLC. Over the network VLC can't tell how long a recording is, so it starts them at the beginning and can't skip around in them; switching it to its FFmpeg demuxer fixes that. Everything else plays the same either way.";
 
 // One step: HTML, a note, or a command with a Copy button
 function stepItem(st, ol, frag) {
@@ -918,7 +934,7 @@ function renderHelp(main) {
   const nav = el("nav");
   const link = (id, text) => { const a = el("a", null, text); a.href = "#help-" + id; nav.appendChild(a); };
   for (const id of order) link(id, PLAYER_NAME[id]);
-  if (desktop) { link("resume", "VLC: starting partway in"); link("browser", "Your browser"); }
+  if (desktop) { link("browser", "Your browser"); link("resume", "Optional: resuming in VLC"); }
   link("other", "Other devices");
   art.appendChild(nav);
 
@@ -928,28 +944,28 @@ function renderHelp(main) {
     art.append(h3, el("p", null, PLAYER_INTRO[id]), stepsFor(STEPS[OS][id], id === "copy"));
   }
   if (desktop) {
-    const rh = el("h3", null, "VLC: starting partway in"); rh.id = "help-resume";
-    const rp = el("p"); rp.innerHTML = RESUME;
-    art.append(rh, rp, stepsFor([
-      "Quit VLC first: it saves its settings when it quits, over any change.",
-      { text: `Paste this into ${WHERE[OS]}.`, cmd: [["", CMD.demux[OS]]],
-        after: `Or by hand: in VLC open <b>${OS === "mac" ? "VLC → Settings" : "Tools → Preferences"}</b>, choose <b>All</b> under Show settings, then <b>Input / Codecs → Demuxers</b>, set <b>Demux module</b> to <b>FFmpeg demuxer</b>, and Save. To undo it, set it back to Automatic.` }]));
     const bh = el("h3", null, "Your browser"); bh.id = "help-browser";
     art.append(bh, el("p", null, "Playlists arrive as downloads, so the browser has to hand them to your player instead of keeping them."),
       stepsFor([...BROWSER_STEPS.any, ...(BROWSER_STEPS[OS] || [])], true));
     const bn = el("p", "note"); bn.innerHTML = "<b>What this changes:</b> the browser opens <i>every</i> download of that type, from any site, not just from this page. And each Play still saves a small file in Downloads (a few hundred bytes); they're safe to delete. To turn it off in Chrome, go to Settings → Downloads → <b>Clear</b> next to auto-open.";
     art.appendChild(bn);
+    const rh = el("h3", null, "Optional: resuming in VLC"); rh.id = "help-resume";
+    const rp = el("p"); rp.innerHTML = RESUME;
+    art.append(rh, rp, stepsFor([
+      "Quit VLC first: it saves its settings when it quits, over any change.",
+      { text: `Paste this into ${WHERE[OS]}.`, cmd: [["", CMD.demux[OS]]],
+        after: `Or by hand: in VLC open <b>${OS === "mac" ? "VLC → Settings" : "Tools → Preferences"}</b>, choose <b>All</b> under Show settings, then <b>Input / Codecs → Demuxers</b>, set <b>Demux module</b> to <b>FFmpeg demuxer</b>, and Save. To undo it, set it back to Automatic.` }]));
   }
   // Other devices, folded away
   const oh = el("h3", null, "Other devices"); oh.id = "help-other";
   art.append(oh, el("p", null, "Open this page on another device and its own setup comes first. In short:"));
-  for (const os of ["mac", "windows", "linux", "ios", "android"]) {
+  for (const os of ["mac", "windows", "linux"]) {   // phones and tablets: the Channels app
     if (os === OS) continue;
     const det = el("details"), sum = el("summary", null, OS_SHORT[os]); det.appendChild(sum);
     for (const id of Object.keys(STEPS[os])) {
       det.appendChild(el("h4", null, PLAYER_NAME[id]));
       // the browser and VLC sections are this device's; leave out the steps that point to them
-      det.appendChild(stepsFor(STEPS[os][id].filter(st => st !== browserStep && st !== resumeStep), id === "copy"));
+      det.appendChild(stepsFor(STEPS[os][id].filter(st => st !== browserStep), id === "copy"));
     }
     art.appendChild(det);
   }
@@ -1005,7 +1021,9 @@ function goTab(tab) {
   if (S.tab === tab) return;
   const from = S.tab; S.tab = tab; store.set("tab", tab);
   if (from !== "help" && (from === "rec") !== (tab === "rec")) $("#q").value = S.query = "";
-  (tab === "rec" ? S.recs : S.lineup) ? render() : load();
+  // the tab lights up at once; the view is drawn in the next frame
+  for (const [id, t] of [["#tabNow", "now"], ["#tabLive", "live"], ["#tabRec", "rec"]]) $(id).setAttribute("aria-selected", tab === t);
+  requestAnimationFrame(() => setTimeout(() => { if (S.tab === tab) (tab === "rec" ? S.recs : S.lineup) ? render() : load(); }));
 }
 $("#tabNow").onclick = () => goTab("now");
 $("#tabLive").onclick = () => goTab("live");
