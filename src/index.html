@@ -100,6 +100,7 @@
   .tmeta { display: flex; gap: 6px; font-size: 12px; color: var(--dim); align-items: baseline; min-width: 0; }
   .tmeta .tch { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
   .tmeta .tleft { flex: none; }
+  .onnow .more { height: 1px; }
 
   /* recordings: a shelf of shows, each opening to its episodes */
   .shelf { flex: 1; overflow: auto; padding: 18px; }
@@ -323,9 +324,11 @@ const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const store = { get: (k, d) => { try { const v = localStorage.getItem("launcher_" + k); return v === null ? d : v; } catch { return d; } },
                 set: (k, v) => { try { localStorage.setItem("launcher_" + k, v); } catch { } } };
-const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+// One formatter each, made once: toLocaleTimeString builds a new one on every call, and the guide formats hundreds
+const TIME_FMT = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" }), DAY_FMT = new Intl.DateTimeFormat([], { weekday: "short", month: "short", day: "numeric" });
+const fmtTime = ms => TIME_FMT.format(ms);
 const fmtDay = ms => { const d = new Date(ms), t = new Date(); const y = new Date(t - 864e5);
-  return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }); };
+  return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : DAY_FMT.format(d); };
 const fmtDur = s => { const m = Math.round(s / 60); return m >= 60 ? `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ""}` : `${m} min`; };
 function toast(text) { const t = $("#toast"); t.textContent = text; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
 async function api(path) {
@@ -432,12 +435,15 @@ const TIPS = {
     android: "On Android, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
     any: "Play copies the stream's address, to paste into any player." },
 };
+// A page on plain http at a real address (not this computer): Chrome blocks its downloads ("Insecure download
+// blocked") and asks before opening an app every time, since it only remembers that for https pages.
+const PLAIN_HTTP = location.protocol === "http:" && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
 function showTip() {
   const how = playerSel.value, t = TIPS[how], text = t[OS] || t.any;
   let tip = $("#tip");
   if (store.get("tipDone", "") === how + OS) { if (tip) tip.remove(); return; }
   if (!tip) { tip = el("div", "tip"); tip.id = "tip"; if (S.tab !== "help") $("#main").prepend(tip); }
-  tip.innerHTML = `<p>${text}</p>`;
+  tip.innerHTML = `<p>${text}${PLAIN_HTTP && how !== "copy" ? ` This page is plain <b>http</b>, so your browser ${how === "iina" ? "will ask before opening IINA each time" : "may block the playlist download"}: Help explains.` : ""}</p>`;
   const go = el("button", "btn quiet", "Set it up"); go.onclick = () => openHelp(how);
   const b = el("button", "linkbtn", "Dismiss"); b.onclick = () => { store.set("tipDone", how + OS); tip.remove(); };
   tip.append(go, b);
@@ -480,7 +486,7 @@ function renderGuide(main) {
   // channels would otherwise be thousands of elements, built on every tab switch, filter and search.
   const list = filtered(t).filter(ch => matches(ch, q));
   if (!list.length) { wrap.textContent = ""; wrap.appendChild(el("div", "msg", emptyText(q))); return; }
-  const rowH = parseFloat(getComputedStyle(document.body).getPropertyValue("--row-h")) || 58;
+  const css = getComputedStyle(document.body), rowH = parseFloat(css.getPropertyValue("--row-h")) || 58, rulerH = parseFloat(css.getPropertyValue("--ruler-h")) || 34;
   const body = el("div", "gbody"); body.style.height = list.length * rowH + "px";
   const makeRow = (ch, i) => {
     const row = el("div", "row"), lane = el("div", "lane"); lane.style.width = width + "px";
@@ -508,7 +514,7 @@ function renderGuide(main) {
   };
   const built = new Map();
   const fill = () => {
-    const top = Math.max(0, wrap.scrollTop - (parseFloat(getComputedStyle(document.body).getPropertyValue("--ruler-h")) || 34)), h = wrap.clientHeight || 800;
+    const top = Math.max(0, wrap.scrollTop - rulerH), h = wrap.clientHeight || 800;
     const lo = Math.max(0, Math.floor((top - h) / rowH)), hi = Math.min(list.length - 1, Math.ceil((top + 2 * h) / rowH));
     for (const [i, row] of built) if (i < lo || i > hi) { row.remove(); built.delete(i); }
     for (let i = lo; i <= hi; i++) if (!built.has(i)) { const row = makeRow(list[i], i); built.set(i, row); body.appendChild(row); }
@@ -661,11 +667,12 @@ function renderTV(main) {
 // On Now: a tile for what each channel in the filter is airing, its artwork, how far in, and Play
 function renderOnNow(main) {
   const wrap = el("div", "onnow"); main.appendChild(wrap);
-  const t = Date.now(), q = S.query.toLowerCase(), grid = el("div", "tiles");
-  for (const ch of filtered(t)) {
-    const a = onNow(ch, t);
-    if (!a || !matches(ch, q)) continue;
-    const tile = el("button", "tile"), art = el("div", "tart");
+  const t = Date.now(), q = S.query.toLowerCase();
+  const items = filtered(t).map(ch => [ch, onNow(ch, t)]).filter(([ch, a]) => a && matches(ch, q));
+  if (!items.length) return wrap.appendChild(el("div", "msg", emptyText(q)));
+  const grid = el("div", "tiles"); wrap.appendChild(grid);
+  const tile = (ch, a) => {
+    const b = el("button", "tile"), art = el("div", "tart");
     lazyBg(art, a.image);
     if (!a.image) { art.classList.add("noart"); art.appendChild(el("span", null, ch.name || ch.number)); }
     const bar = el("i", "tbar"); bar.style.width = Math.round((t - a.start) / (a.end - a.start) * 100) + "%"; art.appendChild(bar);
@@ -673,14 +680,21 @@ function renderOnNow(main) {
     const sub = [a.season && a.episode ? `S${a.season} E${a.episode}` : "", a.episodeTitle || ""].filter(Boolean).join(" · ") || (isMovie(a) ? "Movie" : a.genres[0] || "");
     const left = Math.max(1, Math.round((a.end - t) / 60000));
     const meta = el("div", "tmeta"); meta.append(el("span", "num", ch.number), el("span", "tch", ch.name || ""), el("span", "tleft num", left >= 60 ? `${Math.floor(left / 60)} hr ${left % 60 ? (left % 60) + " min " : ""}left` : `${left} min left`));
-    tile.append(art, el("span", "tt", a.title), el("span", "tsub", sub), meta);
-    tile.title = `${a.title}${a.episodeTitle ? ": " + a.episodeTitle : ""}\n${ch.number} ${ch.name} · ${fmtTime(a.start)} – ${fmtTime(a.end)}`;
-    tile.setAttribute("aria-label", `Play ${a.title} on ${ch.number} ${ch.name}`);
-    tile.onclick = () => playChannel(ch, a, tile);
-    grid.appendChild(tile);
+    b.append(art, el("span", "tt", a.title), el("span", "tsub", sub), meta);
+    b.title = `${a.title}${a.episodeTitle ? ": " + a.episodeTitle : ""}\n${ch.number} ${ch.name} · ${fmtTime(a.start)} – ${fmtTime(a.end)}`;
+    b.setAttribute("aria-label", `Play ${a.title} on ${ch.number} ${ch.name}`);
+    b.onclick = () => playChannel(ch, a, b);
+    return b;
+  };
+  // A batch of tiles now, the next as the bottom comes near: hundreds at once make the tab slow to appear and to leave
+  let shown = 0;
+  const more = (n) => { const end = Math.min(items.length, shown + n); for (; shown < end; shown++) grid.appendChild(tile(...items[shown])); };
+  more(Math.max(60, S.nowShown || 0));
+  if (shown < items.length) {
+    const sentinel = el("div", "more"); wrap.appendChild(sentinel);
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { more(60); S.nowShown = shown; if (shown >= items.length) { io.disconnect(); sentinel.remove(); } } }, { root: wrap, rootMargin: "800px 0px" });
+    io.observe(sentinel);
   }
-  if (!grid.children.length) return wrap.appendChild(el("div", "msg", emptyText(q)));
-  wrap.appendChild(grid);
   wrap.scrollTop = S.nowTop || 0; wrap.addEventListener("scroll", () => { S.nowTop = wrap.scrollTop; }, { passive: true });
 }
 
@@ -947,6 +961,13 @@ function renderHelp(main) {
     const bh = el("h3", null, "Your browser"); bh.id = "help-browser";
     art.append(bh, el("p", null, "Playlists arrive as downloads, so the browser has to hand them to your player instead of keeping them."),
       stepsFor([...BROWSER_STEPS.any, ...(BROWSER_STEPS[OS] || [])], true));
+    if (PLAIN_HTTP) {
+      const hn = el("p", "note"); hn.id = "help-http";
+      hn.innerHTML = `<b>This page is plain http</b> (${location.host}), and Chrome treats that as insecure: it blocks the playlist downloads ("Insecure download blocked", with a <b>Keep</b> button), and asks before opening IINA every time, because it only offers <b>Always allow</b> on https pages. Two ways round it:` +
+        `<br>• Open Launcher over <b>https</b>, for example through a reverse proxy you already run (Caddy, Traefik, Nginx Proxy Manager…) with a certificate your browsers trust. That fixes both.` +
+        `<br>• Or let this one site download: click the icon left of the address → <b>Site settings</b> → <b>Insecure content</b> → <b>Allow</b>. That should stop the download blocking; the IINA question stays.`;
+      art.appendChild(hn);
+    }
     const bn = el("p", "note"); bn.innerHTML = "<b>What this changes:</b> the browser opens <i>every</i> download of that type, from any site, not just from this page. And each Play still saves a small file in Downloads (a few hundred bytes); they're safe to delete. To turn it off in Chrome, go to Settings → Downloads → <b>Clear</b> next to auto-open.";
     art.appendChild(bn);
     const rh = el("h3", null, "Optional: resuming in VLC"); rh.id = "help-resume";
