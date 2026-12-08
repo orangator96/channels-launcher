@@ -1,7 +1,7 @@
 // npm test   Unit checks of the export reader, playlists and virtual-channel offsets, then the app against tests/mock_dvr.js.
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), { spawn } = require("node:child_process"), path = require("node:path");
-const { parseExport, virtualOffset, playlist, fileName } = require("../server.js");
+const { parseExport, virtualOffset, playlist, xspf, fileName } = require("../server.js");
 
 test("reads the DVR's playlist export: number, name, logo, group, stream address", () => {
   const ch = parseExport('#EXTM3U\n\n#EXTINF:-1 channel-id="2.1" tvg-chno="2.1" tvg-logo="https://x/a.png?w=360&h=270" tvg-name="WDTNDT" group-title="Favorites",NBC, Inc\n' +
@@ -25,6 +25,13 @@ test("playlists: one entry, a start point only when there is one", () => {
   assert.match(playlist("Show", "http://x/s.mpg", 95.7), /#EXTVLCOPT:start-time=95\n/);
   assert.equal(fileName('Jeopardy! "x"/y'), "Jeopardy x y.m3u");
   assert.equal(fileName(""), "Channels.m3u");
+  assert.equal(fileName("Show", "xspf"), "Show.xspf");
+  // VLC's playlist: the address and title escaped, the start point in VLC's own option
+  const x = xspf("Tom & Jerry <Live>", "http://d:8089/devices/ANY/channels/2.1/stream.mpg?format=ts&t=1", 754.2);
+  assert.match(x, /<location>http:\/\/d:8089\/devices\/ANY\/channels\/2\.1\/stream\.mpg\?format=ts&amp;t=1<\/location>/);
+  assert.match(x, /<title>Tom &amp; Jerry &lt;Live&gt;<\/title>/);
+  assert.match(x, /<vlc:option>start-time=754<\/vlc:option>/);
+  assert.doesNotMatch(xspf("A", "http://x/s", 0), /vlc:option/);
 });
 
 test("against a mock DVR", async t => {
@@ -52,6 +59,10 @@ test("against a mock DVR", async t => {
   // (the DVR is localhost here, so the address is the one this request came in on)
   assert.match(await live.text(), new RegExp(`http://127\\.0\\.0\\.1:${dvrPort}/devices/ANY/channels/6010/stream\\.mpg\\?format=ts&token=abc`));
   assert.equal((await get("/play/live/1.1.m3u")).status, 404);   // not in the export (a virtual channel)
+  const xr = await get("/play/rec/1002.xspf?title=Jeopardy!&start=90");
+  assert.equal(xr.headers.get("content-disposition"), 'attachment; filename="Jeopardy.xspf"');
+  assert.match(xr.headers.get("content-type"), /^application\/xspf\+xml/);
+  assert.match(await xr.text(), /<vlc:option>start-time=90<\/vlc:option>/);
 
   // a DVR known here as localhost is, for the viewer's player, the host they opened this page on
   assert.equal((await viaHost("/play/rec/1002?as=url&start=90", "tvbox.local:8190")).url, `http://tvbox.local:${dvrPort}/dvr/files/1002/stream.mpg?format=ts`);

@@ -29,8 +29,9 @@ own.
 
 | Play in | On | What happens | Set up once |
 |---|---|---|---|
-| Playlist file (.m3u) | Mac, Windows, Linux | The browser saves a small `.m3u` file and your player (VLC, IINA, mpv, Celluloid…) opens it | Make your player the app for `.m3u` files, and tell the browser to open them (Chrome: *Always open files of this type* on the first download; Firefox: *Do this automatically for files like this*). Safari always leaves them in Downloads |
-| IINA link | Mac | Opens the stream straight in IINA | Install IINA; the browser asks once whether to open it |
+| Generic playlist (.m3u) | Mac, Windows, Linux | The browser saves a small `.m3u` file and your player (VLC, IINA, mpv, Celluloid…) opens it | Make your player the app for `.m3u` files (a Mac gives them to the Music app at first), and tell the browser to open them (Chrome: *Always open files of this type* on the first download; Firefox: *Do this automatically for files like this*). Safari always leaves them in Downloads |
+| VLC playlist (.xspf) | Mac, Windows, Linux | The browser saves a small `.xspf` file, VLC's own format, which opens in VLC | Install VLC, and tell the browser to open the files as above |
+| IINA | Mac | Opens the stream straight in IINA | Install IINA; the browser asks once whether to open it |
 | VLC app | iPhone, iPad, Android | Opens the stream in the VLC app | Install VLC |
 | Copy stream address | all | Copies the address in one click, to paste into any player | None |
 
@@ -38,8 +39,10 @@ The page shows the setup steps the first time you choose each one.
 
 The channel list, logos and stream addresses come from the DVR's own channel playlist (`/devices/ANY/channels.m3u`):
 the channels it offers for playback, with a sign-in token in the address when your DVR uses one. Recordings play
-from `/dvr/files/<id>/stream.mpg`. **Resume** starts where you left off in VLC (playlist file) and IINA; other
-players start at the beginning.
+from `/dvr/files/<id>/stream.mpg`. **Resume** starts where you left off in IINA, and in VLC once it's set to read
+these streams with its FFmpeg demuxer (Preferences → Show All → Input / Codecs → Demuxers → Demux module → FFmpeg
+demuxer). VLC's usual reader can't tell a recording's length over the network, so without that setting it starts at
+the beginning and can't seek. Other players start at the beginning.
 
 Virtual channels play too. The DVR streams a virtual channel itself only to the Channels apps, so Play opens the
 recording it's airing, from the point its schedule has reached (skipping the commercials the schedule cuts out).

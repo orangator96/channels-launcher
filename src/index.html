@@ -245,9 +245,9 @@ const UA = navigator.userAgent || "", PLAT = navigator.platform || "";
 const OS = /iPhone|iPod/.test(UA) || /iPad/.test(UA) || (/Mac/.test(PLAT) && navigator.maxTouchPoints > 1) ? "ios"
   : /Android/i.test(UA) ? "android" : /Mac/i.test(PLAT || UA) ? "mac" : /Win/i.test(PLAT || UA) ? "windows" : "linux";
 const PLAYERS = {
-  mac: [["playlist", "Playlist file (.m3u): VLC, IINA, mpv…"], ["iina", "IINA link"], ["copy", "Copy stream address"]],
-  windows: [["playlist", "Playlist file (.m3u): VLC, mpv…"], ["copy", "Copy stream address"]],
-  linux: [["playlist", "Playlist file (.m3u): VLC, mpv, Celluloid…"], ["copy", "Copy stream address"]],
+  mac: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["iina", "IINA"], ["copy", "Copy stream address"]],
+  windows: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
+  linux: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
   ios: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
   android: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
 }[OS];
@@ -270,8 +270,8 @@ async function play(kind, key, title, opts = {}) {
   const qs = new URLSearchParams({ title });
   if (opts.start > 0) qs.set("start", Math.floor(opts.start));
   if (opts.aired) qs.set("aired", Math.floor(opts.aired));
-  if (how === "playlist") {   // saved, not shown: Chrome plays a playlist it's shown in the tab
-    const a = el("a"); a.href = `${base}.m3u?${qs}`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+  if (how === "playlist" || how === "xspf") {   // saved, not shown: Chrome plays a playlist it's shown in the tab
+    const a = el("a"); a.href = `${base}.${how === "xspf" ? "xspf" : "m3u"}?${qs}`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
     return toast(`Opening ${title}`);
   }
   let r;
@@ -312,9 +312,14 @@ $("#copybox").addEventListener("click", e => { if (e.target.id === "copybox") e.
 
 const TIPS = {
   playlist: {
-    mac: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: in Finder, select any .m3u file, choose Get Info → Open with → <b>VLC</b> (or IINA) → Change All. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads.",
+    mac: "Play saves a small <b>.m3u</b> playlist file for your player to open. A Mac opens those in the Music app until you change it, once: in Finder, select any .m3u file, choose Get Info → Open with → <b>VLC</b> (or IINA) → Change All. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads.",
     windows: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: right-click any .m3u file → Open with → Choose another app → <b>VLC</b> (or mpv) → Always. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>.",
     linux: "Play saves a small <b>.m3u</b> playlist file for your player to open. Set that up once: in your file manager, right-click any .m3u file → Properties → Open With → <b>VLC</b> (or mpv, Celluloid) → Set as default. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>.",
+  },
+  xspf: {
+    mac: "Play saves a small <b>VLC playlist</b> (.xspf), which opens in VLC with no setup once VLC is installed. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. Safari always leaves them in Downloads. For recordings to resume (and to drag through them), set VLC once: Preferences → Show All → Input / Codecs → Demuxers → Demux module → <b>FFmpeg demuxer</b>. Without it, VLC can't tell a recording's length over the network and plays from the start.",
+    windows: "Play saves a small <b>VLC playlist</b> (.xspf), which opens in VLC once it's installed. In Chrome, open the first download's menu and choose <b>Always open files of this type</b>. For recordings to resume (and to drag through them), set VLC once: Preferences → Show All → Input / Codecs → Demuxers → Demux module → <b>FFmpeg demuxer</b>. Without it, VLC can't tell a recording's length over the network and plays from the start.",
+    linux: "Play saves a small <b>VLC playlist</b> (.xspf), which opens in VLC once it's installed. In Chrome, choose <b>Always open files of this type</b> on the first download; in Firefox, tick <b>Do this automatically for files like this</b>. For recordings to resume (and to drag through them), set VLC once: Preferences → Show All → Input / Codecs → Demuxers → Demux module → <b>FFmpeg demuxer</b>. Without it, VLC can't tell a recording's length over the network and plays from the start.",
   },
   iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed. The browser asks once whether to open it." },
   vlcapp: { ios: "Play opens the stream in the <b>VLC</b> app, which needs to be installed.", android: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
@@ -496,7 +501,7 @@ function openShow(title, eps) {
     if (resume) { const pg = el("div", "prg"), i = el("i"); i.style.width = Math.round(r.position / r.duration * 100) + "%"; pg.appendChild(i); info.appendChild(pg); }
     const acts = el("div", "acts"), name = r.episodeTitle ? `${r.title} - ${r.episodeTitle}` : r.title;
     const b = el("button", "btn", resume ? "▶ Resume" : "▶ Play"); b.onclick = () => play("rec", r.id, name, { start: resume ? r.position : 0, el: b });
-    if (resume) b.title = "Resumes in VLC (playlist file) and IINA; other players start at the beginning";
+    if (resume) b.title = "Resumes in IINA, and in VLC set to its FFmpeg demuxer; other players start at the beginning";
     acts.appendChild(b);
     if (resume) { const s = el("button", "btn quiet", "From the start"); s.onclick = () => play("rec", r.id, name, { el: s }); acts.appendChild(s); }
     row.append(th, info, acts); list.appendChild(row);

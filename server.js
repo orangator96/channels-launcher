@@ -135,7 +135,18 @@ function playlist(title, url, start) {
   const t = String(title || "Channels").replace(/[\r\n,]+/g, " ").replace(/\s+/g, " ").trim();
   return "#EXTM3U\n" + `#EXTINF:-1,${t}\n` + (start > 0 ? `#EXTVLCOPT:start-time=${Math.floor(start)}\n` : "") + url + "\n";
 }
-const fileName = title => (String(title || "Channels").replace(/[^\w .()&'-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Channels") + ".m3u";
+// VLC's own playlist format, which VLC claims when installed (so it opens in VLC with no setup, where .m3u may go to
+// the Music app on a Mac). Its VLC extension carries the start point.
+const xml = t => String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+function xspf(title, url, start) {
+  const t = xml(String(title || "Channels").replace(/\s+/g, " ").trim());
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<playlist xmlns="http://xspf.org/ns/0/" xmlns:vlc="http://www.videolan.org/vlc/playlist/ns/0/" version="1">\n' +
+    `  <title>${t}</title>\n  <trackList>\n    <track>\n      <location>${xml(url)}</location>\n      <title>${t}</title>\n` +
+    (start > 0 ? `      <extension application="http://www.videolan.org/vlc/playlist/0">\n        <vlc:id>0</vlc:id>\n        <vlc:option>start-time=${Math.floor(start)}</vlc:option>\n      </extension>\n` : "") +
+    "    </track>\n  </trackList>\n</playlist>\n";
+}
+const fileName = (title, ext = "m3u") => (String(title || "Channels").replace(/[^\w .()&'-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Channels") + "." + ext;
 
 // ---------------------------------------------------------------- logos
 // A copy of a channel logo on this app's own address, so the page can measure it and show dark logos on a light
@@ -234,8 +245,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     // /play/live/<number>   /play/rec/<id>?start=<s>   /play/virtual/<id>?aired=<unix s when the airing began>
-    // each with &title=..; as=url answers { url, start } instead of a playlist file
-    const pm = /^\/play\/(live|rec|virtual)\/([^/]+?)(?:\.m3u)?$/.exec(p);
+    // each with &title=..; .m3u or .xspf for a playlist file, or as=url for { url, start }
+    const pm = /^\/play\/(live|rec|virtual)\/([^/]+?)(?:\.(m3u|xspf))?$/.exec(p);
     if (pm && m === "GET") {
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
       const kind = pm[1], key = decodeURIComponent(pm[2]);
@@ -259,6 +270,10 @@ const server = http.createServer(async (req, res) => {
       stream = forViewer(stream, req);
       const title = (url.searchParams.get("title") || "").slice(0, 200);
       if (url.searchParams.get("as") === "url") return send(res, 200, { url: stream, start: Math.floor(start) });
+      if (pm[3] === "xspf") return send(res, 200, xspf(title, stream, start), {
+        "Content-Type": "application/xspf+xml; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${fileName(title, "xspf")}"`,
+      });
       return send(res, 200, playlist(title, stream, start), {
         "Content-Type": "audio/x-mpegurl; charset=utf-8",
         "Content-Disposition": `attachment; filename="${fileName(title)}"`,
@@ -276,4 +291,4 @@ if (require.main === module) {
     console.log(`Channels Launcher: http://${opt.host === "0.0.0.0" ? "localhost" : opt.host}:${opt.port}/` + (dvr ? `  (DVR ${dvr})` : "  (no DVR yet: the page will find or ask for it)"));
   });
 }
-module.exports = { parseExport, virtualOffset, playlist, fileName, server };
+module.exports = { parseExport, virtualOffset, playlist, xspf, fileName, server };
