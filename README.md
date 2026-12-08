@@ -16,7 +16,7 @@ original stream, so the DVR doesn't transcode anything, and video never passes t
 
 | | | |
 |---|---|---|
-| ![The guide](docs/images/guide.jpg) | ![Recordings, by show](docs/images/recordings.png) | ![Help sets up the device you're on](docs/images/help.png) |
+| ![The guide](docs/images/guide.jpg) | ![Recordings, by show](docs/images/recordings.jpg) | ![Help sets up the device you're on](docs/images/help.png) |
 
 It runs on Mac, Windows and Linux browsers. The app itself is a small Node server with no packages; run it on any
 machine that can reach the DVR, in Docker or straight from Node.
