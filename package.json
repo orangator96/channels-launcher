@@ -9,5 +9,12 @@
     "start": "node server.js",
     "test": "node --test tests/*.test.js"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/orangator96/channels-launcher.git"
+  },
+  "homepage": "https://github.com/orangator96/channels-launcher"
 }

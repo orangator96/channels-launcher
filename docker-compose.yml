@@ -1,17 +1,16 @@
 # Portainer: Stacks → Add stack → Web editor → paste this → Deploy the stack.
-# Then open http://<server-ip>:8190.
+# Then open http://<server-ip>:8190 and pick your Channels DVR (or set DVR_ADDRESS below first).
 services:
   channels-launcher:
-    build: .
+    image: ghcr.io/orangator96/channels-launcher:latest
     container_name: channels-launcher
     restart: unless-stopped
     ports:
       - "8190:8190"
-    environment:
-      # Your Channels DVR. Finding it automatically needs the host's network (network_mode: host, Linux only);
-      # otherwise set it here or enter it in the page.
-      DVR_ADDRESS: ""   # e.g. "192.168.1.50:8089"
+    # environment:                         # optional; the DVR can be chosen in the page instead
+    #   DVR_ADDRESS: "<dvr-ip>:8089"       # your Channels DVR (IP or hostname, port 8089)
+    # network_mode: host                   # Linux only: lets the page find the DVR on its own (drop "ports:" then)
     volumes:
-      - channels-launcher-data:/data   # the DVR address you chose
+      - channels-launcher-data:/data       # the DVR address you chose (launcher_config.json)
 volumes:
   channels-launcher-data:
