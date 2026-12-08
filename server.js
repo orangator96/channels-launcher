@@ -83,6 +83,20 @@ async function discover() {
 // The DVR's own playlist export is the channel list: what it offers for playback, each with its name, logo, group
 // and exact stream.mpg address (with a sign-in token where the DVR uses one). Read again every few minutes.
 // Recordings play from /dvr/files/<id>/stream.mpg.
+
+// The newer list doesn't say where a stream link (.strmlnk) goes; the older one carries each file's StreamLinks.
+// Add link_host to those recordings so the page can name the service when no tag does.
+async function withLinkHosts(list) {
+  if (!list.some(r => r && /\.strmlnk$/i.test(r.path || ""))) return list;
+  let files;
+  try { files = await dvrJson("/dvr/files", 60); } catch { return list; }
+  const hosts = new Map();
+  for (const f of Array.isArray(files) ? files : []) {
+    const u = f && Array.isArray(f.StreamLinks) && f.StreamLinks.find(x => typeof x === "string");
+    if (u) try { hosts.set(String(f.ID), new URL(u).hostname.toLowerCase()); } catch { /* not a web address */ }
+  }
+  return list.map(r => r && hosts.has(String(r.id)) ? { ...r, link_host: hosts.get(String(r.id)) } : r);
+}
 let exportCache = null; // { at, channels: [{ number, name, logo, group, url }] }
 const EXPORT_TTL = 5 * 60 * 1000;
 const attr = (line, name) => { const m = new RegExp(`${name}="([^"]*)"`).exec(line); return m ? m[1] : ""; };
@@ -238,7 +252,7 @@ const server = http.createServer(async (req, res) => {
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
       let last;
       for (const q of ["/api/v1/all", "/dvr/files"]) {
-        try { const d = await dvrJson(q, 60); if (Array.isArray(d)) return send(res, 200, d); }
+        try { const d = await dvrJson(q, 60); if (Array.isArray(d)) return send(res, 200, q === "/api/v1/all" ? await withLinkHosts(d) : d); }
         catch (e) { last = e; }
       }
       return send(res, 502, { error: `The DVR at ${dvr} didn't list its recordings: ${last ? why(last) : "unexpected reply"}` });

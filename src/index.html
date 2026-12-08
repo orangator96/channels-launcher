@@ -229,6 +229,22 @@ function normalizeAiring(raw) {
 // /api/v1/all { id, title, episode_title, duration, playback_time, thumbnail_url, created_at, watched } or
 // /dvr/files { ID, Airing: { Title, EpisodeTitle, Image }, Duration, PlaybackTime, CreatedAt, Deleted, Watched }
 const AIR_TAGS = new Set(["new", "hd", "sd", "4k", "uhd", "hdr", "cc", "sap", "stereo", "dolby digital", "dolby", "dolby atmos", "surround", "dvs", "live", "premiere", "finale", "repeat", "taped", "subtitled", "letterbox", "3d", "widescreen", "hdtv"]);
+// The services Channels supports stream links for (getchannels.com/docs, Stream Links), plus a few common ones,
+// by the web address their links use
+const SERVICES = [["Amazon Prime", "amazon.com", "primevideo.com"], ["Apple TV+", "tv.apple.com"], ["Disney+", "disneyplus.com"],
+  ["HBO Max", "hbomax.com", "max.com"], ["Hulu", "hulu.com"], ["Netflix", "netflix.com"], ["Paramount+", "paramountplus.com"],
+  ["Peacock", "peacocktv.com"], ["Showtime", "showtimeanytime.com", "showtime.com"], ["YouTube", "youtube.com", "youtu.be"],
+  ["Tubi", "tubitv.com"], ["Pluto TV", "pluto.tv"], ["The Roku Channel", "therokuchannel.roku.com"], ["AMC+", "amcplus.com"],
+  ["Starz", "starz.com"], ["MGM+", "mgmplus.com"], ["BritBox", "britbox.com"], ["Acorn TV", "acorn.tv"], ["Crunchyroll", "crunchyroll.com"], ["PBS", "pbs.org"]];
+// A stream link's service: its tag when it has one (Apple TV+, Amazon Prime…), otherwise the link's address
+function linkService(raw, air) {
+  const tags = Array.isArray(raw.tags) ? raw.tags : Array.isArray(air.Tags) ? air.Tags : [];
+  const tag = tags.find(t => typeof t === "string" && !AIR_TAGS.has(t.toLowerCase()));
+  if (tag) return tag;
+  const host = typeof raw.link_host === "string" ? raw.link_host : "";
+  const s = host && SERVICES.find(([, ...hs]) => hs.some(h => host === h || host.endsWith("." + h)));
+  return s ? s[0] : host ? host.replace(/^www\./, "") : null;
+}
 function normalizeRecording(raw) {
   if (!isObj(raw) || raw.Deleted === true || raw.deleted === true) return null;
   const air = isObj(raw.Airing) ? raw.Airing : {};
@@ -245,7 +261,7 @@ function normalizeRecording(raw) {
   return { id, season: season > 0 ? season : null, episode: episode > 0 ? episode : null,
     link: /\.strmlnk$/i.test(path),   // an imported stream link: a pointer to a streaming service's page, nothing to play
     // where a stream link comes from: its service's tag (Apple TV+, Netflix…), skipping the DVR's own airing tags
-    service: (Array.isArray(raw.tags) ? raw.tags : Array.isArray(air.Tags) ? air.Tags : []).find(t => typeof t === "string" && !AIR_TAGS.has(t.toLowerCase())) || null,
+    service: linkService(raw, air),
  title: title ?? ep, episodeTitle: title !== null ? ep : null, created, duration: dur > 0 ? dur : null,
     position: pos > 0 ? pos : null, show: first(raw, ["show_id", "ShowID"], str) ?? (title ?? ep),
     // the recording's own frame, and the show's artwork

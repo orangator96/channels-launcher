@@ -51,7 +51,10 @@ test("against a mock DVR", async t => {
   assert.deepEqual(Object.keys(chans[0]).sort(), ["group", "logo", "name", "number", "url"]);
   assert.match(chans[0].url, new RegExp(`^http://127\\.0\\.0\\.1:${dvrPort}/devices/ANY/channels/2\\.1/stream\\.mpg`));   // as the viewer reaches the DVR
   assert.ok(Array.isArray(await (await get("/api/guide")).json()));
-  assert.ok((await (await get("/api/recordings")).json()).some(r => r.title === "Jeopardy!"));
+  const recs = await (await get("/api/recordings")).json();
+  assert.ok(recs.some(r => r.title === "Jeopardy!"));
+  assert.equal(recs.find(r => r.id === "1204").link_host, "www.netflix.com");   // where a stream link goes
+  assert.equal(recs.find(r => r.id === "1001").link_host, undefined);
   // a stream link's Open button goes to the streaming service's page, and only to a web address
   const link = await get("/link/1202", { redirect: "manual" });
   assert.equal(link.status, 302); assert.equal(link.headers.get("location"), "https://tv.example.com/episode/stick-s2e6");

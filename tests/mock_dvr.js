@@ -63,6 +63,9 @@ recs.push({ id: "1201", show_id: "s77", title: "Slow Horses", season_number: 2, 
 recs.push({ id: "1202", show_id: "s88", title: "Stick", season_number: 2, episode_number: 6, episode_title: "Jung and the Restless", tags: ["Apple TV+"], playback_time: 0, watched: false, created_at: now - 7200000, path: "/shares/DVR/Imports/TV/slm/Stick (2025)/Season 02/S02E06.strmlnk" });
 files[1202] = { ID: "1202", Path: "slm/Stick (2025)/Season 02/S02E06.strmlnk", Duration: 0, StreamLinks: ["https://tv.example.com/episode/stick-s2e6"] };
 files[1203] = { ID: "1203", Path: "slm/x.strmlnk", StreamLinks: ["javascript:alert(1)"] };
+// a stream link with no service tag: the page names it from the link's address
+recs.push({ id: "1204", show_id: "s99", title: "Wednesday", season_number: 1, episode_number: 1, episode_title: "Wednesday's Child Is Full of Woe", tags: ["HD"], playback_time: 0, watched: false, created_at: now - 9000000, path: "/shares/DVR/Imports/TV/Wednesday/Season 01/S01E01.strmlnk" });
+files[1204] = { ID: "1204", Path: "Wednesday/Season 01/S01E01.strmlnk", StreamLinks: ["https://www.netflix.com/watch/81231974"] };
 
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), p = u.pathname;
@@ -75,6 +78,7 @@ http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/x-mpegurl" });
     return res.end("#EXTM3U\n\n" + channels.map(([n, name], i) => `#EXTINF:-1 channel-id="${n}" tvg-id="${n}" tvg-chno="${n}" tvg-logo="${logo(n, i)}" tvc-guide-stationid="${50000 + i}" tvg-name="${name.toUpperCase()}" group-title="${i < 5 ? "Favorites" : "HD"}",${name}\nhttp://192.0.2.10:8089/devices/ANY/channels/${n}/stream.mpg?format=ts&token=abc\n`).join("\n"));
   }
+  if (p === "/dvr/files") return json(Object.values(files));
   const fm = /^\/dvr\/files\/(\d+)$/.exec(p);
   if (fm && files[fm[1]]) return json(files[fm[1]]);
   if (/^\/(tmc\/|dvr\/files\/\d+\/thumb)/.test(p)) {
