@@ -347,7 +347,7 @@ const PLAYERS = {
   mac: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["iina", "IINA"], ["copy", "Copy stream address"]],
   windows: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
   linux: [["playlist", "Generic playlist (.m3u)"], ["xspf", "VLC playlist (.xspf)"], ["copy", "Copy stream address"]],
-  ios: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
+  ios: [["copy", "Copy stream address"]],   // the Channels app plays the DVR on iPhone and iPad: nothing to set up here
   android: [["vlcapp", "VLC app"], ["copy", "Copy stream address"]],
 }[OS];
 const playerSel = $("#player");
@@ -383,9 +383,8 @@ async function play(kind, key, title, opts = {}) {
       (store.get("iinaWin", "") === "full" ? "&full_screen=1" : ""));
     toast(`Opening ${title} in IINA`);
   } else if (how === "vlcapp") {
-    // VLC's own links on phones and tablets: its x-callback on iOS, an intent naming VLC on Android
-    go(OS === "ios" ? "vlc-x-callback://x-callback-url/stream?url=" + encodeURIComponent(r.url)
-      : `intent://${r.url.replace(/^[a-z]+:\/\//i, "")}#Intent;scheme=${r.url.split(":")[0]};package=org.videolan.vlc;type=video/*;end`);
+    // on Android: an intent naming VLC
+    go(`intent://${r.url.replace(/^[a-z]+:\/\//i, "")}#Intent;scheme=${r.url.split(":")[0]};package=org.videolan.vlc;type=video/*;end`);
     toast(`Opening ${title} in VLC`);
   } else showCopy(r.url);
 }
@@ -423,7 +422,8 @@ const TIPS = {
   xspf: { any: "Play saves a small playlist that opens in <b>VLC</b>. To resume recordings, VLC needs one setting changed." },
   iina: { mac: "Play opens the stream in <b>IINA</b>, which needs to be installed." },
   vlcapp: { any: "Play opens the stream in the <b>VLC</b> app, which needs to be installed." },
-  copy: { any: "Play copies the stream's address, to paste into any player." },
+  copy: { ios: "On iPhone and iPad, the <b>Channels</b> app plays your DVR directly. Here, Play copies a stream's address for another app.",
+    any: "Play copies the stream's address, to paste into any player." },
 };
 function showTip() {
   const how = playerSel.value, t = TIPS[how], text = t[OS] || t.any;
@@ -857,9 +857,7 @@ const STEPS = {
     copy: ["<b>VLC</b>: Media → Open Network Stream, paste, Play.", "<b>mpv</b>: <code>mpv '&lt;address&gt;'</code>"],
   },
   ios: {
-    vlcapp: ["Install <b>VLC for Mobile</b> from the App Store.", "The first time, Safari asks to open VLC. Allow it.",
-      "The VLC app can't be told where to start, so recordings and virtual channels start at the beginning."],
-    copy: ["Paste into VLC: <b>Network → Open Network Stream</b>."],
+    copy: ["~On iPhone and iPad, use the <b>Channels</b> app: it plays everything on your DVR, live TV and recordings, with nothing to set up. This page can still copy a stream's address for another app."],
   },
   android: {
     vlcapp: ["Install <b>VLC for Android</b> from Google Play.",
@@ -943,7 +941,7 @@ function renderHelp(main) {
   // Other devices, folded away
   const oh = el("h3", null, "Other devices"); oh.id = "help-other";
   art.append(oh, el("p", null, "Open this page on another device and its own setup comes first. In short:"));
-  for (const os of ["mac", "windows", "linux", "ios", "android"]) {
+  for (const os of ["mac", "windows", "linux", "android"]) {   // iPhone and iPad: the Channels app
     if (os === OS) continue;
     const det = el("details"), sum = el("summary", null, OS_SHORT[os]); det.appendChild(sum);
     for (const id of Object.keys(STEPS[os])) {
