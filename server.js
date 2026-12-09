@@ -184,7 +184,7 @@ async function exportChannels() {
 // sorted by what it changes, and open pages hear about it on /api/events, a burst at a time, and read again only what
 // changed: no polling. Activity and job events (watching, recording: dozens a minute while busy) change nothing here.
 // Each kind is logged the first time it arrives, so the log shows what this DVR sends.
-const live = { connected: false, abort: null, timer: null, pending: new Set(), seen: new Set() };
+const live = { connected: false, abort: null, timer: null, pending: new Set(), seen: new Set(), counts: {}, sent: [], since: null };
 const pages = new Set();
 function eventKind(type) {
   if (/^(activities|jobs)\./.test(type)) return null;
@@ -196,6 +196,7 @@ function onDvrEvent(ev) {
   const type = String(ev.Type || "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 80);
   if (!type || type === "hello") return;
   if (!live.seen.has(type) && live.seen.size < 200) { live.seen.add(type); console.log(`DVR event (first of its kind): ${type}`); }
+  if (live.seen.has(type)) live.counts[type] = (live.counts[type] || 0) + 1;   // for /api/status
   const kind = eventKind(type);
   if (!kind) return;
   if (kind === "lineup") exportCache = null;
@@ -206,6 +207,7 @@ function onDvrEvent(ev) {
     live.timer = null;
     const what = [...live.pending]; live.pending.clear();
     toPages({ type: "changed", what });
+    live.sent.push({ at: new Date().toISOString(), what, pages: pages.size }); if (live.sent.length > 20) live.sent.shift();
   }, 2000);
 }
 function toPages(obj) {
@@ -226,7 +228,7 @@ async function listen() {
       const r = await fetch(from + "/dvr/events/subscribe", { headers: { Accept: "text/event-stream", "User-Agent": "ChannelsLauncher/1" }, signal: ctl.signal });
       if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
       wait = 5;
-      if (!live.connected) { live.connected = true; exportCache = null; toPages({ type: "changed", what: ["lineup", "guide", "recordings"] }); }
+      if (!live.connected) { live.connected = true; live.since = new Date().toISOString(); exportCache = null; toPages({ type: "changed", what: ["lineup", "guide", "recordings"] }); }
       const dec = new TextDecoder(), parse = sseParser();
       for await (const chunk of r.body) for (const ev of parse(dec.decode(chunk, { stream: true }))) {
         try { onDvrEvent(ev); } catch (e) { console.warn("DVR event not handled:", why(e)); }
@@ -350,7 +352,9 @@ const server = http.createServer(async (req, res) => {
       pages.add(res); req.on("close", () => pages.delete(res));
       return;
     }
-    if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null, origin: dvr ? dvrForViewer(req) : null });
+    if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null, origin: dvr ? dvrForViewer(req) : null,
+      // what the DVR's event stream brought, and what was passed on to open pages: for checking it works
+      events: { connected: live.connected, since: live.since, received: live.counts, sentToPages: live.sent, pagesListening: pages.size } });
     if (p === "/api/discover" && m === "GET") return send(res, 200, { found: await discover() });
     if (p === "/api/dvr" && m === "POST") {
       const body = await readJson(req), want = String(body.address || "").trim();
