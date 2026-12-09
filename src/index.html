@@ -1026,6 +1026,7 @@ async function loadLive() {
     if (ch.virtual && !ch.hidden && !list.some(c => c.number === ch.number)) list.push(ch);
   }
   for (const c of list) { const x = ids.get(c.number); if (x) { c.id = c.id || x.id; c.dev = c.dev || x.dev; } }   // for the filters
+  S.liveAt = Date.now();   // the guide read covers six hours from here
   S.lineup = list.sort((a, b) => parseFloat(a.number) - parseFloat(b.number) || a.number.localeCompare(b.number, undefined, { numeric: true }));
   S.guide = map;
 }
@@ -1052,9 +1053,28 @@ $("#tabLive").onclick = () => goTab("live");
 $("#tabRec").onclick = () => goTab("rec");
 let qt; $("#q").addEventListener("input", e => { clearTimeout(qt); qt = setTimeout(() => { S.query = e.target.value.trim(); render(); }, 150); });
 let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (isTV() && S.lineup) render(); }, 200); });
-// the red line and On Now move every minute (and a collection's matches with them); the guide is read again every ten
-setInterval(() => { if (S.dvr && isTV() && S.lineup && !document.hidden) render(); }, 60000);
-setInterval(() => { if (S.dvr && S.lineup && !document.hidden) loadLive().then(() => { if (isTV()) render(); }).catch(() => { }); }, 600000);
+// The red line and On Now move every minute (and a collection's matches with them). The guide read covers six hours,
+// so a page left open reads the next stretch before it runs out: that's the clock, not a check for changes.
+setInterval(() => {
+  if (!S.dvr || !S.lineup || document.hidden) return;
+  if (Date.now() - (S.liveAt || 0) > 3 * 3600 * 1000) return refresh(["guide"]);
+  if (isTV()) render();
+}, 60000);
+
+// Changes on the DVR arrive as they happen (the server listens to the DVR's own events): read again only what
+// changed. Recordings not on screen are dropped, and read when their tab is next opened.
+let refreshing = null;
+function refresh(what) {
+  if (what.includes("recordings")) { if (S.tab === "rec" && S.recs) loadRecs().then(() => { if (S.tab === "rec") render(); }).catch(() => { }); else S.recs = null; }
+  if ((what.includes("lineup") || what.includes("guide")) && S.lineup && !refreshing)
+    refreshing = loadLive().then(() => { if (isTV()) render(); }).catch(() => { }).finally(() => { refreshing = null; });
+}
+if ("EventSource" in window) {
+  const es = new EventSource("/api/events");   // reconnects on its own if the server restarts
+  es.onmessage = e => { try { const m = JSON.parse(e.data); if (m.type === "changed" && Array.isArray(m.what)) refresh(m.what); } catch { } };
+}
+// A tab in the background misses nothing: the events still arrive. One woken after hours reads the guide afresh.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.lineup && Date.now() - (S.liveAt || 0) > 3 * 3600 * 1000) refresh(["guide"]); });
 
 (async () => {
   showTip();

@@ -34,6 +34,14 @@ test("playlists: one entry, a start point only when there is one", () => {
   assert.doesNotMatch(xspf("A", "http://x/s", 0), /vlc:option/);
 });
 
+test("DVR events: sorted by what they change; activity and jobs change nothing", () => {
+  const { eventKind } = require("../server.js");
+  assert.equal(eventKind("activities.set"), null); assert.equal(eventKind("jobs.created"), null);
+  assert.equal(eventKind("guide.updated"), "guide"); assert.equal(eventKind("programs.updated"), "guide");
+  assert.equal(eventKind("files.created"), "recordings");
+  assert.equal(eventKind("devices.updated"), "lineup"); assert.equal(eventKind("channel-collections.updated"), "lineup");
+});
+
 test("against a mock DVR", async t => {
   const dvrPort = 18000 + Math.floor(Math.random() * 900), appPort = dvrPort + 1000;
   const kids = [spawn(process.execPath, [path.join(__dirname, "mock_dvr.js"), String(dvrPort)]),
@@ -93,6 +101,28 @@ test("against a mock DVR", async t => {
   assert.equal((await get("/play/rec/12a")).status, 400);
   // logos: a copy of the ones the DVR lists (for the page's dark-logo check), nothing else
   const logo = chans.find(c => c.logo).logo;
+  // a change on the DVR reaches an open page as it happens, and the channel list is read afresh: no polling
+  const stream = await get("/api/events"), reader = stream.body.getReader(), dec = new TextDecoder();
+  const nextMessage = async (ms = 6000) => {
+    let text = ""; const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const r = await Promise.race([reader.read(), new Promise(res => setTimeout(() => res(null), end - Date.now()))]);
+      if (!r || r.done) break; text += dec.decode(r.value);
+      const m = /data: (.*)\n\n/.exec(text); if (m) return JSON.parse(m[1]);
+    }
+    return null;
+  };
+  assert.equal((await nextMessage()).type, "hello");
+  for (let i = 0; i < 50 && !(await (await fetch(`http://127.0.0.1:${dvrPort}/test/emit?type=ping`)).json()).sent; i++) await new Promise(r => setTimeout(r, 100));
+  await (await get("/api/channels")).json();   // the list is now kept: a change on the DVR has to clear it
+  await fetch(`http://127.0.0.1:${dvrPort}/test/add-channel`);
+  await fetch(`http://127.0.0.1:${dvrPort}/test/emit?type=jobs.created`);
+  await fetch(`http://127.0.0.1:${dvrPort}/test/emit?type=devices.updated`);
+  // (connecting to the DVR sends one "everything" message first, which may land here: skip it)
+  let msg; do { msg = await nextMessage(); } while (msg && !(msg.type === "changed" && msg.what.length === 1));
+  assert.deepEqual(msg, { type: "changed", what: ["lineup"] });   // the jobs event in the same burst added nothing
+  assert.ok((await (await get("/api/channels")).json()).some(c => c.number === "777"));
+  reader.cancel();
   const lr = await get("/logo?u=" + encodeURIComponent(logo));
   assert.equal(lr.status, 200); assert.equal(lr.headers.get("content-type"), "image/png");
   assert.equal((await get("/logo?u=" + encodeURIComponent(`http://localhost:${dvrPort}/devices/ANY/channels`))).status, 404);

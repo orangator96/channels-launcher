@@ -7,7 +7,7 @@
 // Node 20+, no packages.
 "use strict";
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), dgram = require("node:dgram"), dns = require("node:dns").promises;
-const { normaliseDvr, why, request, parseDns, DvrNotSetUp } = require("./src/dvr_io.js");
+const { normaliseDvr, why, request, parseDns, DvrNotSetUp, sseParser } = require("./src/dvr_io.js");
 
 const env = k => (process.env[k] || "").trim();
 const args = process.argv.slice(2);
@@ -30,7 +30,7 @@ const PAGE = fs.readFileSync(path.join(__dirname, "src", "index.html"));
 function savedDvr() { try { return JSON.parse(fs.readFileSync(CONFIG, "utf8")).dvr || null; } catch { return null; } }
 let dvr = opt.dvr ? normaliseDvr(opt.dvr) : (savedDvr() ? normaliseDvr(savedDvr()) : null);
 function saveDvr(base) {
-  dvr = base; exportCache = null;
+  dvr = base; exportCache = null; listen();
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(CONFIG, JSON.stringify({ dvr: base }, null, 2)); } catch (e) { console.warn("Couldn't save the DVR address:", e.message); }
 }
 // The container this runs in, if any, and the name it gives the machine it runs on (only if that name works here).
@@ -150,7 +150,9 @@ async function withLinkHosts(list) {
   return list.map(r => r && hosts.has(String(r.id)) ? { ...r, link_host: hosts.get(String(r.id)) } : r);
 }
 let exportCache = null; // { at, channels: [{ number, name, logo, group, url }] }
-const EXPORT_TTL = 60 * 1000;   // a minute: channels added on the DVR show at the next reload
+// While the DVR's event stream is connected, a change on the DVR clears this, so it's kept for hours; without it
+// (an older DVR, or the stream down), a minute
+const exportTtl = () => live.connected ? 6 * 3600 * 1000 : 60 * 1000;
 const attr = (line, name) => { const m = new RegExp(`${name}="([^"]*)"`).exec(line); return m ? m[1] : ""; };
 function parseExport(text) {
   const channels = [], seen = new Set(); let info = null;
@@ -170,13 +172,71 @@ function parseExport(text) {
   return channels;
 }
 async function exportChannels() {
-  if (!exportCache || Date.now() - exportCache.at > EXPORT_TTL) {
+  if (!exportCache || Date.now() - exportCache.at > exportTtl()) {
     const channels = parseExport(await (await request(dvr + "/devices/ANY/channels.m3u?format=ts", { timeout: 20 })).text());
     exportCache = { at: Date.now(), channels };
   }
   return exportCache.channels;
 }
 // The export's addresses use the DVR's own address for itself; links use the DVR as this setup reaches it.
+// ---------------------------------------------------------------- the DVR's events, passed on to open pages
+// Channels DVR sends events on /dvr/events/subscribe as things happen (as Channels Lineup listens to them). Each is
+// sorted by what it changes, and open pages hear about it on /api/events, a burst at a time, and read again only what
+// changed: no polling. Activity and job events (watching, recording: dozens a minute while busy) change nothing here.
+// Each kind is logged the first time it arrives, so the log shows what this DVR sends.
+const live = { connected: false, abort: null, timer: null, pending: new Set(), seen: new Set() };
+const pages = new Set();
+function eventKind(type) {
+  if (/^(activities|jobs)\./.test(type)) return null;
+  if (/^(guide|programs)\./.test(type)) return "guide";                 // listings refreshed
+  if (/^(files|groups|recordings)\./.test(type)) return "recordings";   // a recording added, changed or deleted
+  return "lineup";   // sources, channels, collections, client settings: anything else could change the channels
+}
+function onDvrEvent(ev) {
+  const type = String(ev.Type || "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 80);
+  if (!type || type === "hello") return;
+  if (!live.seen.has(type) && live.seen.size < 200) { live.seen.add(type); console.log(`DVR event (first of its kind): ${type}`); }
+  const kind = eventKind(type);
+  if (!kind) return;
+  if (kind === "lineup") exportCache = null;
+  live.pending.add(kind);
+  if (live.timer) return;
+  // one message per burst: a source rescan sends many
+  live.timer = setTimeout(() => {
+    live.timer = null;
+    const what = [...live.pending]; live.pending.clear();
+    toPages({ type: "changed", what });
+  }, 2000);
+}
+function toPages(obj) {
+  const text = `data: ${JSON.stringify(obj)}\n\n`;
+  for (const res of pages) {
+    if (res.destroyed || res.writableEnded) { pages.delete(res); continue; }
+    try { res.write(text); } catch { pages.delete(res); }
+  }
+}
+setInterval(() => { for (const res of pages) { try { res.write(": keep-alive\n\n"); } catch { pages.delete(res); } } }, 25000).unref();
+async function listen() {
+  if (live.abort) live.abort.abort();
+  live.connected = false;
+  if (!dvr) return;
+  const ctl = new AbortController(), from = dvr; live.abort = ctl;
+  for (let wait = 5; !ctl.signal.aborted; wait = Math.min(wait * 2, 300)) {
+    try {
+      const r = await fetch(from + "/dvr/events/subscribe", { headers: { Accept: "text/event-stream", "User-Agent": "ChannelsLauncher/1" }, signal: ctl.signal });
+      if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+      wait = 5;
+      if (!live.connected) { live.connected = true; exportCache = null; toPages({ type: "changed", what: ["lineup", "guide", "recordings"] }); }
+      const dec = new TextDecoder(), parse = sseParser();
+      for await (const chunk of r.body) for (const ev of parse(dec.decode(chunk, { stream: true }))) {
+        try { onDvrEvent(ev); } catch (e) { console.warn("DVR event not handled:", why(e)); }
+      }
+    } catch { if (ctl.signal.aborted) return; }
+    live.connected = false;   // until it's back, channels are read again after a minute
+    await new Promise(res => setTimeout(res, wait * 1000).unref());
+  }
+}
+
 function onDvr(url) { const u = new URL(url), base = new URL(dvr); u.protocol = base.protocol; u.host = base.host; return u.href; }
 const recUrl = id => `${dvr}/dvr/files/${encodeURIComponent(id)}/stream.mpg?format=ts`;
 // ...and then as the viewer's computer reaches it
@@ -274,6 +334,12 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === "/" && m === "GET") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(PAGE); }
     if (p === "/favicon.ico" && m === "GET") { res.writeHead(204); return res.end(); }   // the page names its own (an SVG)
+    if (p === "/api/events" && m === "GET") {
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
+      res.write(`data: ${JSON.stringify({ type: "hello", live: live.connected })}\n\n`);
+      pages.add(res); req.on("close", () => pages.delete(res));
+      return;
+    }
     if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null, origin: dvr ? dvrForViewer(req) : null });
     if (p === "/api/discover" && m === "GET") return send(res, 200, { found: await discover() });
     if (p === "/api/dvr" && m === "POST") {
@@ -369,8 +435,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
+  listen();
   server.listen(opt.port, opt.host, () => {
     console.log(`Channels Launcher: http://${opt.host === "0.0.0.0" ? "localhost" : opt.host}:${opt.port}/` + (dvr ? `  (DVR ${dvr})` : "  (no DVR yet: the page will find or ask for it)"));
   });
 }
-module.exports = { parseExport, virtualOffset, playlist, xspf, fileName, server };
+module.exports = { parseExport, virtualOffset, playlist, xspf, fileName, eventKind, server, listen };

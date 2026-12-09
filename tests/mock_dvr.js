@@ -97,9 +97,18 @@ files[1203] = { ID: "1203", Path: "slm/x.strmlnk", StreamLinks: ["javascript:ale
 recs.push({ id: "1204", show_id: "s99", title: "Wednesday", season_number: 1, episode_number: 1, episode_title: "Wednesday's Child Is Full of Woe", tags: ["HD"], playback_time: 0, watched: false, created_at: now - 9000000, path: "/shares/DVR/Imports/TV/Wednesday/Season 01/S01E01.strmlnk" });
 files[1204] = { ID: "1204", Path: "Wednesday/Season 01/S01E01.strmlnk", StreamLinks: ["https://www.netflix.com/watch/81231974"] };
 
+// The DVR's event stream, and two test hooks: /test/emit?type=… sends an event; /test/add-channel adds a channel
+const listeners = new Set();
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), p = u.pathname;
   const json = d => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(d)); };
+  if (p === "/dvr/events/subscribe") {
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    res.write(`data: {"Type":"hello"}\n\n`); listeners.add(res); req.on("close", () => listeners.delete(res));
+    return;
+  }
+  if (p === "/test/emit") { for (const l of listeners) l.write(`data: ${JSON.stringify({ Type: u.searchParams.get("type"), Name: "x" })}\n\n`); return json({ sent: listeners.size }); }
+  if (p === "/test/add-channel") { channels.push(["777", "Added Later", ""]); return json({ ok: true }); }
   if (p === "/devices") return json([{ DeviceID: "TVE", FriendlyName: "TVE" }]);
   if (p === "/devices/ANY/channels") return json(lineup);
   if (p === "/devices/ANY/guide") return json(guide);
