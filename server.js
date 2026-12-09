@@ -184,7 +184,7 @@ async function exportChannels() {
 // sorted by what it changes, and open pages hear about it on /api/events, a burst at a time, and read again only what
 // changed: no polling. Activity and job events (watching, recording: dozens a minute while busy) change nothing here.
 // Each kind is logged the first time it arrives, so the log shows what this DVR sends.
-const live = { connected: false, abort: null, timer: null, pending: new Set(), seen: new Set(), counts: {}, sent: [], since: null };
+const live = { connected: false, abort: null, timer: null, pending: new Set(), seen: new Set(), counts: {}, sent: [], since: null, bytes: 0, sample: "" };
 const pages = new Set();
 function eventKind(type) {
   if (/^(activities|jobs)\./.test(type)) return null;
@@ -230,8 +230,12 @@ async function listen() {
       wait = 5;
       if (!live.connected) { live.connected = true; live.since = new Date().toISOString(); exportCache = null; toPages({ type: "changed", what: ["lineup", "guide", "recordings"] }); }
       const dec = new TextDecoder(), parse = sseParser();
-      for await (const chunk of r.body) for (const ev of parse(dec.decode(chunk, { stream: true }))) {
-        try { onDvrEvent(ev); } catch (e) { console.warn("DVR event not handled:", why(e)); }
+      for await (const chunk of r.body) {
+        const text = dec.decode(chunk, { stream: true });
+        live.bytes += chunk.length; if (live.sample.length < 600) live.sample += text.slice(0, 600 - live.sample.length);   // for /api/status
+        for (const ev of parse(text)) {
+          try { onDvrEvent(ev); } catch (e) { console.warn("DVR event not handled:", why(e)); }
+        }
       }
     } catch { if (ctl.signal.aborted) return; }
     live.connected = false;   // until it's back, channels are read again after a minute
@@ -354,7 +358,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/status" && m === "GET") return send(res, 200, { dvr: dvr ? dvr.replace(/^https?:\/\//, "") : null, origin: dvr ? dvrForViewer(req) : null,
       // what the DVR's event stream brought, and what was passed on to open pages: for checking it works
-      events: { connected: live.connected, since: live.since, received: live.counts, sentToPages: live.sent, pagesListening: pages.size } });
+      events: { connected: live.connected, since: live.since, bytes: live.bytes, sample: live.sample, received: live.counts, sentToPages: live.sent, pagesListening: pages.size } });
     if (p === "/api/discover" && m === "GET") return send(res, 200, { found: await discover() });
     if (p === "/api/dvr" && m === "POST") {
       const body = await readJson(req), want = String(body.address || "").trim();
