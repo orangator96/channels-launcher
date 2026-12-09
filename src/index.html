@@ -911,6 +911,8 @@ const BROWSER_STEPS = {
     "<b>Firefox</b>: when it asks what to do with the file, pick your player and tick <b>Do this automatically for files like this</b>."],
   mac: ["<b>Safari</b> keeps downloads in the Downloads folder instead of opening them. Open them from there, or use Chrome, or choose IINA, which needs no file."],
 };
+// Over plain http at a network address, Chrome blocks the playlists as insecure downloads until the site is allowed
+const INSECURE_STEP = "<b>Chrome</b> and <b>Edge</b>, first: this page is plain http, so they block its playlists as an \u201cInsecure download\u201d. Click the icon left of the address \u2192 <b>Site settings</b> \u2192 <b>Insecure content</b> \u2192 <b>Allow</b>, then reload this page. That's once for this site.";
 const RESUME = "Only if you want recordings to pick up where you left off in VLC. Over the network VLC can't tell how long a recording is, so it starts them at the beginning and can't skip around in them; switching it to its FFmpeg demuxer fixes that. Everything else plays the same either way.";
 
 // One step: HTML, a note, or a command with a Copy button
@@ -961,12 +963,12 @@ function renderHelp(main) {
   if (desktop) {
     const bh = el("h3", null, "Your browser"); bh.id = "help-browser";
     art.append(bh, el("p", null, "Playlists arrive as downloads, so the browser has to hand them to your player instead of keeping them."),
-      stepsFor([...BROWSER_STEPS.any, ...(BROWSER_STEPS[OS] || [])], true));
+      stepsFor([...(PLAIN_HTTP ? [INSECURE_STEP] : []), ...BROWSER_STEPS.any, ...(BROWSER_STEPS[OS] || [])], true));
     if (PLAIN_HTTP) {
       const hn = el("p", "note"); hn.id = "help-http";
-      hn.innerHTML = `<b>This page is plain http</b> (${location.host}), and Chrome treats that as insecure: it blocks the playlist downloads ("Insecure download blocked", with a <b>Keep</b> button), and asks before opening IINA every time, because it only offers <b>Always allow</b> on https pages. Two ways round it:` +
-        `<br>• Open Launcher over <b>https</b>, for example through a reverse proxy you already run (Caddy, Traefik, Nginx Proxy Manager…) with a certificate your browsers trust. That fixes both.` +
-        `<br>• Or let this one site download: click the icon left of the address → <b>Site settings</b> → <b>Insecure content</b> → <b>Allow</b>. That should stop the download blocking; the IINA question stays.`;
+      hn.innerHTML = `<b>This page is plain http</b> (${location.host}), and Chrome treats that as insecure: it blocks the playlist downloads ("Insecure download blocked", with a <b>Keep</b> button), and asks before opening IINA every time, because it only offers <b>Always allow</b> on https pages.` +
+        `<br>• <b>Downloads:</b> allow insecure content for this site, as in the first step above. That's all the playlist choices need.` +
+        `<br>• <b>IINA's question</b> stays unless Launcher is opened over <b>https</b>, for example through a reverse proxy you already run (Caddy, Traefik, Nginx Proxy Manager…) with a certificate your browsers trust.`;
       art.appendChild(hn);
     }
     const bn = el("p", "note"); bn.innerHTML = "<b>What this changes:</b> the browser opens <i>every</i> download of that type, from any site, not just from this page. And each Play still saves a small file in Downloads (a few hundred bytes); they're safe to delete. To turn it off in Chrome, go to Settings → Downloads → <b>Clear</b> next to auto-open.";
