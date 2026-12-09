@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Standalone app** for Windows, Mac (Apple silicon and Intel) and Linux: one download with Node, the server and
+  the page inside it, attached to each release. It opens the page in the browser, keeps its settings in your user
+  settings folder, and says so if Launcher is already running. Not yet tried on real Windows or Mac machines.
+
 ## 0.1.0
 
 First release.

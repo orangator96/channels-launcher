@@ -19,7 +19,7 @@ original stream, so the DVR doesn't transcode anything, and video never passes t
 | ![The guide](docs/images/guide.jpg) | ![Recordings, by show](docs/images/recordings.jpg) | ![Help sets up the device you're on](docs/images/help.png) |
 
 It runs on Mac, Windows and Linux browsers. The app itself is a small Node server with no packages; run it on any
-machine that can reach the DVR, in Docker or straight from Node.
+machine that can reach the DVR, in Docker, as a standalone app, or straight from Node.
 
 ## Run it
 
@@ -55,6 +55,24 @@ play on, not only from the container.
 docker run -d --name channels-launcher -p 8190:8190 -v channels-launcher-data:/data \
   ghcr.io/orangator96/channels-launcher:latest
 ```
+
+**The app, no Docker or Node:** download the file for your computer from the
+[latest release](https://github.com/orangator96/channels-launcher/releases/latest) (Windows, Mac, Linux). It has Node,
+the server and the page inside it.
+
+- **Windows:** run `channels-launcher-windows-x64.exe`. It isn't signed, so the first time Windows SmartScreen says
+  it protected your PC: choose *More info* → *Run anyway*.
+- **Mac:** unpack the `.tar.gz` for your Mac (`arm64` for Apple silicon, `x64` for Intel). It isn't notarized, so
+  the first time, Control-click it → *Open* → *Open*, or run `xattr -d com.apple.quarantine channels-launcher`.
+- **Linux:** unpack the `.tar.gz` and run `./channels-launcher`.
+
+It opens the page in your browser, at http://localhost:8190, and runs while its window is open; close the window to
+stop it. Settings are kept in your user settings folder (`%APPDATA%\Channels Launcher` on Windows,
+`~/Library/Application Support/Channels Launcher` on a Mac, `~/.config/channels-launcher` on Linux). It takes the
+same options as the Node line below, plus `--no-open` to skip opening the browser. Builds of `main` and `dev` are
+also kept with each run of the
+[Build image](https://github.com/orangator96/channels-launcher/actions/workflows/docker.yml) workflow.
+To build one yourself: `node scripts/build-app.js` (Node 22 or newer) makes `dist/channels-launcher`.
 
 **Node 20 or newer:**
 

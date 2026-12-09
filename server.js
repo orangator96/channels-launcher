@@ -6,7 +6,7 @@
 //   node server.js [DVR_ADDRESS] [--port 8190] [--host 127.0.0.1]
 // Node 20+, no packages.
 "use strict";
-const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), dgram = require("node:dgram"), dns = require("node:dns").promises;
+const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), dgram = require("node:dgram"), dns = require("node:dns").promises;
 const { normaliseDvr, why, request, parseDns, DvrNotSetUp, sseParser } = require("./src/dvr_io.js");
 
 const env = k => (process.env[k] || "").trim();
@@ -18,13 +18,25 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i] === "-h" || args[i] === "--help") {
     console.log("Usage: node server.js [DVR_ADDRESS] [--port 8190] [--host 127.0.0.1]\n" +
       "  DVR_ADDRESS  e.g. 192.168.1.50:8089 (default: $DVR_ADDRESS; if none, the page finds or asks for it)\n" +
-      "  DATA_DIR     where the chosen DVR address is saved (default: next to server.js)");
+      "  DATA_DIR     where the chosen DVR address is saved (default: next to server.js; for the standalone app,\n" +
+      "               your user settings folder)\n" +
+      "  --no-open    the standalone app: don't open the page in the browser on start");
     process.exit(0);
-  } else if (!args[i].startsWith("-")) opt.dvr = args[i];
+  } else if (args[i] === "--no-open") opt.noOpen = true;
+  else if (!args[i].startsWith("-")) opt.dvr = args[i];
 }
-const DATA_DIR = env("DATA_DIR") || __dirname;
+// The standalone app (a Node single executable, built by scripts/build-app.js) carries the page inside itself and
+// keeps its settings in the user's settings folder, as desktop apps do.
+const sea = (() => { try { const s = require("node:sea"); return s.isSea() ? s : null; } catch { return null; } })();
+function userDataDir() {
+  const home = os.homedir();
+  if (process.platform === "win32") return path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "Channels Launcher");
+  if (process.platform === "darwin") return path.join(home, "Library", "Application Support", "Channels Launcher");
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "channels-launcher");
+}
+const DATA_DIR = env("DATA_DIR") || (sea ? userDataDir() : __dirname);
 const CONFIG = path.join(DATA_DIR, "launcher_config.json");
-const PAGE = fs.readFileSync(path.join(__dirname, "src", "index.html"));
+const PAGE = sea ? Buffer.from(sea.getAsset("index.html")) : fs.readFileSync(path.join(__dirname, "src", "index.html"));
 
 // ---------------------------------------------------------------- the DVR's address
 function savedDvr() { try { return JSON.parse(fs.readFileSync(CONFIG, "utf8")).dvr || null; } catch { return null; } }
@@ -452,10 +464,35 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-if (require.main === module) {
+// The standalone app opens the page in the browser, as double-clicking it should.
+function openInBrowser(url) {
+  const { spawn } = require("node:child_process");
+  const [cmd, argv] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : [process.platform === "darwin" ? "open" : "xdg-open", [url]];
+  try { spawn(cmd, argv, { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => {}).unref(); } catch { /* no browser to open */ }
+}
+// A window that closes the moment the app stops would hide why: let the reader see it first.
+function stopAfterReading(code) {
+  if (!sea || !process.stdin.isTTY) process.exit(code);
+  console.log("\nPress Enter to close.");
+  process.stdin.resume(); process.stdin.once("data", () => process.exit(code));
+}
+
+if (require.main === module || sea) {
+  const url = `http://${["0.0.0.0", "::"].includes(opt.host) ? "localhost" : opt.host.includes(":") ? `[${opt.host}]` : opt.host}:${opt.port}/`;
+  server.on("error", e => {
+    if (e.code === "EADDRINUSE") {
+      console.error(`Port ${opt.port} is already in use: Channels Launcher may already be running. Use --port to pick another.`);
+      if (sea && !opt.noOpen) openInBrowser(url);
+    } else console.error("Channels Launcher couldn't start:", e.message);
+    stopAfterReading(1);
+  });
   listen();
   server.listen(opt.port, opt.host, () => {
-    console.log(`Channels Launcher: http://${opt.host === "0.0.0.0" ? "localhost" : opt.host}:${opt.port}/` + (dvr ? `  (DVR ${dvr})` : "  (no DVR yet: the page will find or ask for it)"));
+    console.log(`Channels Launcher: ${url}` + (dvr ? `  (DVR ${dvr})` : "  (no DVR yet: the page will find or ask for it)"));
+    if (sea) {
+      console.log(`Settings: ${CONFIG}\nLeave this window open while you use Launcher; close it to stop.`);
+      if (!opt.noOpen) openInBrowser(url);
+    }
   });
 }
 module.exports = { parseExport, virtualOffset, playlist, xspf, fileName, eventKind, server, listen };
