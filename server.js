@@ -150,7 +150,7 @@ async function withLinkHosts(list) {
   return list.map(r => r && hosts.has(String(r.id)) ? { ...r, link_host: hosts.get(String(r.id)) } : r);
 }
 let exportCache = null; // { at, channels: [{ number, name, logo, group, url }] }
-const EXPORT_TTL = 5 * 60 * 1000;
+const EXPORT_TTL = 60 * 1000;   // a minute: channels added on the DVR show at the next reload
 const attr = (line, name) => { const m = new RegExp(`${name}="([^"]*)"`).exec(line); return m ? m[1] : ""; };
 function parseExport(text) {
   const channels = [], seen = new Set(); let info = null;
