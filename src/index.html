@@ -438,12 +438,15 @@ const TIPS = {
 // A page on plain http at a real address (not this computer): Chrome blocks its downloads ("Insecure download
 // blocked") and asks before opening an app every time, since it only remembers that for https pages.
 const PLAIN_HTTP = location.protocol === "http:" && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
+// Those are Chrome's rules (and Edge's, and the other Chromium browsers'): Safari, for one, offers "Always allow" for
+// IINA on an http page too, and doesn't block the download
+const CHROMIUM = /Chrome\/|Chromium\/|Edg\//.test(navigator.userAgent);
 function showTip() {
   const how = playerSel.value, t = TIPS[how], text = t[OS] || t.any;
   let tip = $("#tip");
   if (store.get("tipDone", "") === how + OS) { if (tip) tip.remove(); return; }
   if (!tip) { tip = el("div", "tip"); tip.id = "tip"; if (S.tab !== "help") $("#main").prepend(tip); }
-  tip.innerHTML = `<p>${text}${PLAIN_HTTP && how !== "copy" ? ` This page is plain <b>http</b>, so your browser ${how === "iina" ? "will ask before opening IINA each time" : "may block the playlist download"}: Help explains.` : ""}</p>`;
+  tip.innerHTML = `<p>${text}${PLAIN_HTTP && CHROMIUM && how !== "copy" ? ` This page is plain <b>http</b>, so your browser ${how === "iina" ? "will ask before opening IINA each time" : "may block the playlist download"}: Help explains.` : ""}</p>`;
   const go = el("button", "btn quiet", "Set it up"); go.onclick = () => openHelp(how);
   const b = el("button", "linkbtn", "Dismiss"); b.onclick = () => { store.set("tipDone", how + OS); tip.remove(); };
   tip.append(go, b);
