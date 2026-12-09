@@ -733,9 +733,10 @@ function openShow(title, eps) {
   h.append(el("h2", null, title), x); d.appendChild(h);
   const list = el("div", "eps");
   if (eps.some(e => e.link)) list.appendChild(el("p", "note", "Stream links point to a streaming service, not to a recording on the DVR, so they can't open in a player here. Play opens the episode on the service's website."));
-  // a series in order, newest season first; anything without numbers keeps its place by date
-  const ord = eps.every(e => e.season !== null && e.episode !== null)
-    ? [...eps].sort((a, b) => b.season - a.season || b.episode - a.episode) : eps;
+  // a series in order, newest season first, when most episodes are numbered; the rest follow, newest recording first
+  const numbered = eps.filter(e => e.season !== null && e.episode !== null);
+  const ord = numbered.length * 2 >= eps.length
+    ? [...numbered.sort((a, b) => b.season - a.season || b.episode - a.episode), ...eps.filter(e => !numbered.includes(e))] : eps;
   for (const r of ord) {
     const row = el("div", "ep"), th = el("div", "thumb");
     lazyBg(th, r.thumb || r.art);
