@@ -34,6 +34,14 @@ test("playlists: one entry, a start point only when there is one", () => {
   assert.doesNotMatch(xspf("A", "http://x/s", 0), /vlc:option/);
 });
 
+test("the DVR's event stream: bare JSON lines, as Channels DVR sends them, and standard server-sent events", () => {
+  const { sseParser } = require("../src/dvr_io.js");
+  const p = sseParser();
+  assert.deepEqual(p('{"Type":"hello", "Version":"2026.10.24.0621"}\n{"Type":"devices.upd'), [{ Type: "hello", Version: "2026.10.24.0621" }]);
+  assert.deepEqual(p('ated"}\n'), [{ Type: "devices.updated" }]);   // a line split across chunks
+  assert.deepEqual(sseParser()('data: {"Type":"a"}\n\n: ping\n\ndata: {"Type":"b"}\n\n'), [{ Type: "a" }, { Type: "b" }]);
+});
+
 test("DVR events: sorted by what they change; activity and jobs change nothing", () => {
   const { eventKind } = require("../server.js");
   assert.equal(eventKind("activities.set"), null); assert.equal(eventKind("jobs.created"), null);

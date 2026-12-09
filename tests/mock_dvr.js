@@ -104,10 +104,10 @@ http.createServer((req, res) => {
   const json = d => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(d)); };
   if (p === "/dvr/events/subscribe") {
     res.writeHead(200, { "Content-Type": "text/event-stream" });
-    res.write(`data: {"Type":"hello"}\n\n`); listeners.add(res); req.on("close", () => listeners.delete(res));
+    res.write(`{"Type":"hello", "Version":"mock"}\n`); listeners.add(res); req.on("close", () => listeners.delete(res));   // bare JSON lines, as Channels DVR sends them
     return;
   }
-  if (p === "/test/emit") { for (const l of listeners) l.write(`data: ${JSON.stringify({ Type: u.searchParams.get("type"), Name: "x" })}\n\n`); return json({ sent: listeners.size }); }
+  if (p === "/test/emit") { for (const l of listeners) l.write(JSON.stringify({ Type: u.searchParams.get("type"), Name: "x" }) + "\n"); return json({ sent: listeners.size }); }
   if (p === "/test/add-channel") { channels.push(["777", "Added Later", ""]); return json({ ok: true }); }
   if (p === "/devices") return json([{ DeviceID: "TVE", FriendlyName: "TVE" }]);
   if (p === "/devices/ANY/channels") return json(lineup);

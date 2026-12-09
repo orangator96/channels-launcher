@@ -131,8 +131,9 @@ function parseDns(b) {
   return out;
 }
 
-// Reads a server-sent event stream (the DVR's /dvr/events/subscribe): feed it text as it arrives, get back the
-// JSON objects in it. Lines end with \n, \r\n or \r; a message's data: lines are joined and ends at a blank line;
+// Reads the DVR's event stream (/dvr/events/subscribe): feed it text as it arrives, get back the JSON objects in it.
+// Channels DVR sends each event as a bare line of JSON ({"Type":"hello",...}); standard server-sent events are read
+// too: lines end with \n, \r\n or \r; a message's data: lines are joined and ends at a blank line;
 // comments (": ping") and other fields are skipped. A message that isn't a JSON object is dropped, and so is one
 // that grows past maxBytes without ending, so a broken stream can't use up memory.
 function sseParser(maxBytes = 1 << 20) {
@@ -153,6 +154,12 @@ function sseParser(maxBytes = 1 << 20) {
       if (m[0] === "\r" && m.index === buf.length - 1) break;
       const line = buf.slice(0, m.index); buf = buf.slice(m.index + m[0].length);
       if (line === "") { flush(out); continue; }
+      // a bare JSON line, as Channels DVR sends: one event on its own
+      if (line.trimStart().startsWith("{")) {
+        flush(out);
+        if (line.length <= maxBytes) { try { const v = JSON.parse(line); if (v && typeof v === "object" && !Array.isArray(v)) out.push(v); } catch { /* not JSON */ } }
+        continue;
+      }
       if (line.startsWith(":")) continue;
       const colon = line.indexOf(":"), field = colon < 0 ? line : line.slice(0, colon);
       let value = colon < 0 ? "" : line.slice(colon + 1);
