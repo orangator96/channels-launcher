@@ -67,6 +67,9 @@ test("against a mock DVR", async t => {
   assert.deepEqual(f.favorites.sort(), ["2.1", "6010", "7.1"]);
   assert.ok(!f.favorites.includes("99"));
   const recs = await (await get("/api/recordings")).json();
+  // a recording's preview picture is on the DVR, by the address this server reaches it by: the viewer gets theirs
+  const viaTv = await viaHost("/api/recordings", "tv.example:8190");
+  assert.match(viaTv.find(r => r.thumbnail_url).thumbnail_url, new RegExp(`^http://tv\\.example:${dvrPort}/dvr/files/`));
   assert.ok(recs.some(r => r.title === "Jeopardy!"));
   assert.equal(recs.find(r => r.id === "1204").link_host, "www.netflix.com");   // where a stream link goes
   assert.equal(recs.find(r => r.id === "1001").link_host, undefined);

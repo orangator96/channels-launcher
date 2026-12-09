@@ -240,6 +240,16 @@ async function listen() {
 function onDvr(url) { const u = new URL(url), base = new URL(dvr); u.protocol = base.protocol; u.host = base.host; return u.href; }
 const recUrl = id => `${dvr}/dvr/files/${encodeURIComponent(id)}/stream.mpg?format=ts`;
 // ...and then as the viewer's computer reaches it
+// A recording's own pictures (its preview frame) are on the DVR, at the address this server reached it by. From a
+// container that's a name only the container knows (host.containers.internal): give them the viewer's address for it.
+function onViewer(list, req) {
+  const origin = new URL(dvr).origin;
+  const fix = o => { if (!o || typeof o !== "object") return o; const out = { ...o };
+    for (const [k, v] of Object.entries(out)) if (typeof v === "string" && v.startsWith(origin + "/")) out[k] = forViewer(v, req);
+    if (out.Airing && typeof out.Airing === "object") out.Airing = fix(out.Airing);
+    return out; };
+  return list.map(fix);
+}
 function forViewer(url, req) { const u = new URL(url), v = new URL(dvrForViewer(req)); u.protocol = v.protocol; u.host = v.host; return u.href; }
 
 // A virtual channel airs a recording with its commercials cut out, so a point in the airing is later in the file:
@@ -375,7 +385,7 @@ const server = http.createServer(async (req, res) => {
       if (!dvr) return send(res, 409, { error: "No Channels DVR is set up yet." });
       let last;
       for (const q of ["/api/v1/all", "/dvr/files"]) {
-        try { const d = await dvrJson(q, 60); if (Array.isArray(d)) return send(res, 200, q === "/api/v1/all" ? await withLinkHosts(d) : d); }
+        try { const d = await dvrJson(q, 60); if (Array.isArray(d)) return send(res, 200, onViewer(q === "/api/v1/all" ? await withLinkHosts(d) : d, req)); }
         catch (e) { last = e; }
       }
       return send(res, 502, { error: `The DVR at ${dvr} didn't list its recordings: ${last ? why(last) : "unexpected reply"}` });
