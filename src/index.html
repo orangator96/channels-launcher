@@ -912,7 +912,7 @@ const PLAYER_INTRO = {
 const BROWSER_STEPS = {
   any: ["<b>Chrome</b> and <b>Edge</b>: after the first playlist downloads, open the download's menu (the ⋯ beside it, or the Downloads list) and choose <b>Always open files of this type</b>.",
     "<b>Firefox</b>: when it asks what to do with the file, pick your player and tick <b>Do this automatically for files like this</b>."],
-  mac: ["<b>Safari</b> keeps downloads in the Downloads folder instead of opening them. Open them from there, or use Chrome, or choose IINA, which needs no file."],
+  mac: ["<b>Safari</b> keeps downloads in the Downloads folder instead of opening them. Open them from there, choose IINA (which needs no file), or have your Mac open them as they arrive: in <b>Automator</b>, make a new <b>Folder Action</b> for your <b>Downloads</b> folder, add <b>Filter Finder Items</b> (File extension is m3u; add xspf too if you use VLC playlists) and then <b>Open Finder Items</b> (Open with: Default Application), and save it. That opens every playlist that lands in Downloads, from any site, a second or two after it arrives."],
 };
 // Over plain http at a network address, Chrome blocks the playlists as insecure downloads until the site is allowed
 const INSECURE_STEP = "<b>Chrome</b> and <b>Edge</b>, first: this page is plain http, so they block its playlists as an \u201cInsecure download\u201d. Click the icon left of the address \u2192 <b>Site settings</b> \u2192 <b>Insecure content</b> \u2192 <b>Allow</b>, then reload this page. That's once for this site.";
