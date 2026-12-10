@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0
+## 0.1.1
 
 - **Standalone app** for Windows, Mac (Apple silicon and Intel) and Linux: one download with Node, the server and
   the page inside it, attached to each release. It opens the page in the browser, keeps its settings in your user
